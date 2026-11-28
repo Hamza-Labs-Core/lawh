@@ -15,6 +15,7 @@ import { readSettings, setLiveSwitch, setRetention, setTeamsSwitch, setWebhookHo
 import { addTeam, addTeamMember, addTeamProject, deleteTeam, listTeams, removeTeamMember, removeTeamProject, renameTeam, setTeamMemberLevel } from './teams';
 import { addWebhook, deleteWebhook, listWebhooks, resendDelivery, updateWebhook } from './webhooks';
 import { approveDevice, claimDevice, lookAtDevice, startDevice } from './devices';
+import { connectPersonLive, getPersonLiveTicket } from '../api/live';
 import { addPasskey, addPasskeyOptions, linkOptions, linkRegister, listPasskeys, removePasskey, signIn, signInOptions } from './passkeys';
 import { checkSameOrigin, findPerson, type Person } from './session';
 
@@ -115,6 +116,8 @@ export const peopleRoutes: PeopleRoute[] = [
   person('POST', '/device/approve', false, approveDevice),
   person('POST', '/connect/look', false, lookAtConnect),
   person('POST', '/connect/answer', false, answerConnect),
+  person('POST', '/live/ticket', false, getPersonLiveTicket),
+  open('GET', '/live', false, connectPersonLive),
 ];
 
 const find = (request: Request) => {

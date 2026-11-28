@@ -146,4 +146,59 @@ describe('S20 live pings: switch, tickets, Durable Object WebSockets, limits, an
     expect(closedCount).toBe(sockets.length);
     expWs.close();
   });
+
+  it('issues person live tickets for viewers+, enforces origin/session/domain separation, and pushes { seq } pings to browsers', async () => {
+    const { cookie: owner } = await enter('o');
+    const { cookie: mona } = await enter('m');
+    const { token: agentTok } = await makeKey({ projects: ['p1'] });
+
+    // Off by default -> 404 feature_off and /me reports live: false.
+    expect((await json(await api('GET', '/me', { cookie: owner }))).live).toBe(false);
+    expect(await code(await api('POST', '/live/ticket', { cookie: owner, body: { project: 'one' } }))).toEqual([404, 'feature_off']);
+    expect(await code(await api('GET', '/live?ticket=bad.ticket'))).toEqual([404, 'feature_off']);
+
+    // Turn live on -> /me reports live: true.
+    expect((await api('PUT', '/switches/live', { cookie: owner, body: { on: true } })).status).toBe(200);
+    expect((await json(await api('GET', '/me', { cookie: owner }))).live).toBe(true);
+
+    // Member without project access gets 404; viewer gets 201.
+    expect(await code(await api('POST', '/live/ticket', { cookie: mona, body: { project: 'three' } }))).toEqual([404, 'not_found']);
+    await sql("UPDATE team_members SET level=1, set_by='o' WHERE team_id='t1' AND member_id='m'");
+    const ticketRes = await api('POST', '/live/ticket', { cookie: mona, body: { project: 'one' } });
+    expect(ticketRes.status).toBe(201);
+    const { url } = await json(ticketRes);
+    expect(url).toMatch(/^ws:\/\/localhost:8787\/app-api\/live\?ticket=/);
+    const wsPath = new URL(url).pathname.replace(/^\/app-api/, '') + new URL(url).search;
+
+    // Cross-domain separation: a person ticket is rejected by /v1/events/live, and an agent ticket is rejected by /app-api/live.
+    const personTicket = new URL(url).searchParams.get('ticket')!;
+    expect(await code(await call(`/v1/events/live?ticket=${encodeURIComponent(personTicket)}`, { headers: { Upgrade: 'websocket' } }))).toEqual([401, 'unauthorized']);
+    const { url: agentUrl } = await json(await call('/v1/events/ticket', { method: 'POST', token: agentTok, json: { project: 'one' } }));
+    const agentTicket = new URL(agentUrl).searchParams.get('ticket')!;
+    expect(await code(await api('GET', `/live?ticket=${encodeURIComponent(agentTicket)}`, { headers: { Upgrade: 'websocket' } }))).toEqual([401, 'unauthorized']);
+
+    // Wrong Origin header -> 403 forbidden; missing Upgrade header -> 422 invalid.
+    expect(await code(await api('GET', wsPath, { headers: { Origin: 'https://evil.example', Upgrade: 'websocket' } }))).toEqual([403, 'forbidden']);
+    expect(await code(await api('GET', wsPath))).toEqual([422, 'invalid']);
+
+    // Real WebSocket upgrade through the full Worker succeeds (HTTP 101 not broken by withHeaders).
+    const upgradeRes = await api('GET', wsPath, { headers: { Upgrade: 'websocket' } });
+    expect(upgradeRes.status).toBe(101);
+    const ws = upgradeRes.webSocket!;
+    ws.accept();
+    const received: string[] = [];
+    ws.addEventListener('message', (ev) => received.push(String(ev.data)));
+
+    // Agent publish pushes a `{ seq }` ping directly to the connected browser WebSocket.
+    const pubRes = await publish(agentTok, { 'index.html': '<p>hello live browser</p>' }, { page: { title: 'Browser Live' } });
+    expect(pubRes.status).toBe(200);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(received.length).toBeGreaterThan(0);
+    expect(JSON.parse(received[0]!)).toEqual({ seq: expect.any(Number) });
+
+    // Once the person signs out (session revoked), their ticket can no longer open a new socket.
+    expect((await api('DELETE', '/sessions/current', { cookie: mona })).status).toBe(204);
+    expect(await code(await api('GET', wsPath, { headers: { Upgrade: 'websocket' } }))).toEqual([401, 'unauthorized']);
+    ws.close();
+  });
 });

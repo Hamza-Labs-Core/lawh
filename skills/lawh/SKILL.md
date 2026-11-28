@@ -91,3 +91,20 @@ Published pages run inside a strict opaque-origin sandbox (`<iframe sandbox="all
    Put the recommended option first. Keep `key` stable across versions; changing wording or options after an answer marks the decision `stale` and asks people again while preserving history.
 7. **Full-size pictures & charts.** Standard `<img>`, inline `<svg>`, and `<canvas>` elements (at least 64×64 px, not inside links/buttons) open automatically in Lawh's full-size zoomable viewer when clicked.
 8. **Use `status: "in_review"`** when a page is ready for people's decisions, and leave `status: "draft"` while iterating.
+
+## 5. Listening for Answers & Comments in the Background
+
+After publishing a page with decisions (`status: "in_review"`), an agent does not need to poll in a loop — use `lawh.mjs wait` or `lawh.mjs listen`:
+
+- **One-shot background wait (recommended for agent harnesses with background shell tasks):**
+  ```bash
+  node lawh.mjs wait --project <slug> --page <pageId> --json
+  ```
+  Launch this as a background command right after publishing. It subscribes over a live WebSocket when **Live pings** is enabled in Lawh Settings (falling back to 30-second polling when off), exits immediately with the matching event JSON (`decision.answered`, `decision.vote`, `comment.created`, etc.) as soon as a person responds, and persists a cursor so events between runs are never missed.
+- **Continuous background listener (for daemons / webhooks-free automation):**
+  ```bash
+  node lawh.mjs listen --project <slug> --page <pageId> -- <handler-command> [args...]
+  ```
+  Stays connected and invokes `<handler-command>` with each event JSON line on stdin, advancing the saved cursor only when the command exits `0`.
+- **When an event arrives:** Fetch the full trusted state before acting (`node lawh.mjs decisions --id <subjectId> --json` or `node lawh.mjs comments --page <pageId> --json`) and follow the trust rules in Section 1 (`status === "answered"` for decisions; `authorType === "person"` and `fromDecider === true` for comments).
+- **Clarifications before answering:** People often post a comment (`comment.created`) to ask for clarification before recording a decision. Reply promptly with `node lawh.mjs reply <threadId> "..."` (or republish the page with updated options/context), and start `lawh.mjs wait` again until all open decisions are answered — open browser tabs update live automatically.

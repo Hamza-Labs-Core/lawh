@@ -19,7 +19,7 @@ describe('setup and recovery links', () => {
     const response = await register(token, authenticator);
     expect(response.status).toBe(204);
     expect(response.headers.get('Set-Cookie')).toMatch(/^lawh-local=[A-Za-z0-9_-]{43}; Path=\/; HttpOnly; SameSite=Lax; Max-Age=7776000$/);
-    expect(await json(await api('GET', '/me', { cookie: cookieOf(response) }))).toEqual({ id: 'o', name: 'Sara', isOwner: true, instance: true, manages: true, managesTeam: true, webhooks: false, teams: true });
+    expect(await json(await api('GET', '/me', { cookie: cookieOf(response) }))).toEqual({ id: 'o', name: 'Sara', isOwner: true, instance: true, manages: true, managesTeam: true, webhooks: false, teams: true, live: false });
     expect(await code(await register(token, await Authenticator.make()))).toEqual([404, 'not_found']);
     expect(await count('passkeys')).toBe(1);
     expect(await one("SELECT actor_id, subject_id FROM audit WHERE action='link.owner'")).toEqual({ actor_id: 'o', subject_id: 'o' });
@@ -302,7 +302,7 @@ describe('sessions', () => {
 
   it('needs a session on every route that is not for anyone', async () => {
     const { peopleRoutes } = await import('../../../src/app/people/router');
-    const open = ['/sign-in/options', '/sign-in', '/link/options', '/link', '/device', '/device/claim'];
+    const open = ['/sign-in/options', '/sign-in', '/link/options', '/link', '/device', '/device/claim', '/live'];
     expect(peopleRoutes.filter((r) => r.who === 'anyone').map((r) => open.find((path) => r.path.test(`/app-api${path}`)))).toEqual(open);
     for (const [method, path] of [['GET', '/me'], ['DELETE', '/sessions/current'], ['PUT', '/switches/instance'], ['GET', '/sessions'], ['GET', '/passkeys'], ['POST', '/passkeys/options'], ['POST', '/passkeys'],
       ['DELETE', `/passkeys/${'a'.repeat(20)}`], ['POST', '/device/look'], ['POST', '/device/approve'], ['GET', '/nope']] as const) expect(await code(await api(method, path)), path).toEqual(NOT);

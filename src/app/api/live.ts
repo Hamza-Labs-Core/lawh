@@ -3,6 +3,8 @@ import type { AppEnv } from '../../shared/env';
 import { ApiError, invalid } from '../../shared/errors';
 import { origins } from '../../shared/origin';
 import { isOn } from '../../shared/switches';
+import { openProject } from '../people/access';
+import type { AppContext, SignedIn } from '../people/router';
 import { projectBySlug } from './auth';
 import { onlyKeys, readJson, text } from './body';
 import type { Context } from './router';
@@ -13,6 +15,12 @@ const TICKET_FORMAT = /^([A-Za-z0-9_-]{8,512})\.([0-9a-f]{64})$/;
 
 interface TicketPayload {
   k: string;
+  p: string;
+  e: number;
+}
+
+interface PersonTicketPayload {
+  s: string;
   p: string;
   e: number;
 }
@@ -103,6 +111,91 @@ export async function connectLive(request: Request, env: AppEnv): Promise<Respon
   const headers = new Headers(request.headers);
   headers.set('X-Lawh-Key-Id', parsed.k!);
   headers.set('X-Lawh-Expires-At', String(Math.min(now + MAX_CONNECTION_MS, keyRow!.expires_at)));
+  return stub.fetch('https://live/connect', { method: 'GET', headers });
+}
+
+/** POST /app-api/live/ticket — issues a 60-second signed WebSocket ticket for one project the signed-in person can view. */
+export async function getPersonLiveTicket(ctx: SignedIn): Promise<Response> {
+  const { env, person } = ctx;
+  if (!(await isOn(env.DB, 'live'))) throw new ApiError('feature_off', 'This feature is off.');
+  const { body } = await readJson(ctx.request);
+  onlyKeys(body, ['project']);
+  const slug = text(body.project, 'project', { min: 1, max: 80 }).trim();
+  const { project } = await openProject(env, person, slug, 1);
+
+  const expiresAt = Date.now() + TICKET_TTL_MS;
+  const payload = base64url(new TextEncoder().encode(JSON.stringify({ s: person.sessionId, p: project.id, e: expiresAt } satisfies PersonTicketPayload)));
+  const sig = await hmacHex(await readSecret(env.LIVE_KEY), `live-person:${payload}`);
+  const ticket = `${payload}.${sig}`;
+  const wsOrigin = origins(env).app.replace(/^http/, 'ws');
+  const url = `${wsOrigin}/app-api/live?ticket=${encodeURIComponent(ticket)}`;
+  return Response.json({ url, expiresAt }, { status: 201 });
+}
+
+/** GET /app-api/live?ticket=... — verifies a browser person's signed ticket and upgrades via the project's LiveProject DO. */
+export async function connectPersonLive(ctx: AppContext): Promise<Response> {
+  const { request, env } = ctx;
+  if (!(await isOn(env.DB, 'live'))) throw new ApiError('feature_off', 'This feature is off.');
+  const origin = request.headers.get('Origin');
+  if (origin && origin !== origins(env).app) {
+    throw new ApiError('forbidden', 'Not from this app.');
+  }
+
+  const url = new URL(request.url);
+  const ticket = url.searchParams.get('ticket') ?? '';
+  const match = TICKET_FORMAT.exec(ticket);
+  const failAuth = async (): Promise<never> => {
+    const ip = request.headers.get('CF-Connecting-IP') ?? 'unknown';
+    if (!(await env.AUTH_LIMIT.limit({ key: ip })).success) {
+      throw new ApiError('rate_limited', 'Too many requests.');
+    }
+    throw new ApiError('unauthorized', 'Invalid or expired ticket.');
+  };
+  if (!match) await failAuth();
+
+  const [, encoded, sig] = match!;
+  const expectedSig = await hmacHex(await readSecret(env.LIVE_KEY), `live-person:${encoded!}`);
+  if (!equalInConstantTime(sig!, expectedSig)) await failAuth();
+
+  let parsed: Partial<PersonTicketPayload>;
+  try {
+    parsed = JSON.parse(decodeBase64Url(encoded!)) as Partial<PersonTicketPayload>;
+  } catch {
+    await failAuth();
+    throw new ApiError('unauthorized', 'Invalid or expired ticket.');
+  }
+  const now = Date.now();
+  if (
+    typeof parsed.s !== 'string' || !parsed.s ||
+    typeof parsed.p !== 'string' || !parsed.p ||
+    typeof parsed.e !== 'number' || !Number.isSafeInteger(parsed.e) || parsed.e <= now
+  ) {
+    await failAuth();
+  }
+
+  const sessionRow = await env.DB.prepare(
+    `SELECT s.member_id, s.expires_at, m.role
+     FROM sessions s JOIN members m ON m.id = s.member_id
+     WHERE s.token_sha256 = ? AND s.expires_at > ? AND m.removed_at IS NULL`,
+  ).bind(parsed.s!, now).first<{ member_id: string; expires_at: number; role: string }>();
+  if (!sessionRow) await failAuth();
+
+  const isOwner = sessionRow!.role === 'owner';
+  if (!isOwner && !(await isOn(env.DB, 'teams'))) throw new ApiError('feature_off', 'This feature is off.');
+
+  const hasAccess = isOwner
+    ? (await env.DB.prepare('SELECT 1 FROM projects WHERE id = ?').bind(parsed.p!).first()) !== null
+    : (await env.DB.prepare('SELECT 1 FROM project_access WHERE member_id = ? AND project_id = ? AND level >= 1').bind(sessionRow!.member_id, parsed.p!).first()) !== null;
+  if (!hasAccess) await failAuth();
+
+  if ((request.headers.get('Upgrade') ?? '').toLowerCase() !== 'websocket') {
+    throw invalid('WebSocket upgrade required.');
+  }
+
+  const stub = env.LIVE.get(env.LIVE.idFromName(parsed.p!));
+  const headers = new Headers(request.headers);
+  headers.set('X-Lawh-Key-Id', `sess:${parsed.s!.slice(0, 16)}`);
+  headers.set('X-Lawh-Expires-At', String(Math.min(now + MAX_CONNECTION_MS, sessionRow!.expires_at)));
   return stub.fetch('https://live/connect', { method: 'GET', headers });
 }
 

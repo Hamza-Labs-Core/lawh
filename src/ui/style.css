@@ -96,8 +96,9 @@ dialog.viewer[open]{display:flex;flex-direction:column}
 .chip{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 16px;border:1px solid var(--edge);border-radius:99px;text-decoration:none}
 .chip[aria-current]{background:var(--ac);border-color:var(--ac);color:var(--acx);font-weight:700}
 .wide-cards{grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr));align-items:start}
-.from{margin:0}
-.from a{display:inline-flex;min-height:44px;align-items:center}
+.from{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin:0 0 8px}
+.from p{margin:0}
+.from a:not(.as-button){display:inline-flex;min-height:44px;min-width:44px;align-items:center;color:var(--tx);font-weight:600;text-underline-offset:3px}
 .decision:focus{outline:none}
 .decision h2,.decision h3{font-size:18px;margin:0 0 8px}
 .decision+.decision{border-top:1px solid var(--line);margin-top:20px;padding-top:20px}

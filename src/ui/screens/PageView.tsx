@@ -3,8 +3,9 @@ import { call, CallError, type Decision, type Listed, type Me, problemOf, type R
 import { Failure, Fill, go, Heading, Link, useBusy, useSettings, useText, wasInside } from '../app';
 import { discard, type Media, readBridgeMessage, type Section } from '../bridgeHost';
 import { day, digits, translate } from '../i18n';
-import { CommentList, type Threads } from './Comments';
-import { DecisionList, left } from './Decisions';
+import { useLiveProjects } from '../live';
+import { CommentList, mergeThreads, type Threads } from './Comments';
+import { DecisionList, decisionSignature, left } from './Decisions';
 import { StatusMark } from './Library';
 import { taken, Viewer } from './Viewer';
 
@@ -18,6 +19,9 @@ export function PageView({ project, slug, search, me }: { project: string; slug:
   const [threads, setThreads] = useState<Threads | null>(null), [outline, setOutline] = useState<Section[] | null>(null), outlined = useRef(0), [tab, setTab] = useState<'decisions' | 'comments' | null>(null), [managing, setManaging] = useState<HTMLElement | null>(null);
   const frame = useRef<HTMLIFrameElement>(null), ready = useRef(false), theme = useRef({ mode, lang });
   theme.current = { mode, lang };
+  const pageRef = useRef(page), asksRef = useRef(asks), loadedMoreThreads = useRef(false), liveStop = useRef<AbortController | null>(null);
+  pageRef.current = page;
+  asksRef.current = asks;
   // A page can send messages whenever it likes, so what it wants to open is shown only while the browser counts the
   // person as active and the page has the focus, and only when nothing else is open: it can't change an address under a
   // finger. A page can still claim the focus after a click in the app, and nothing tells that from a person for sure.
@@ -79,16 +83,49 @@ export function PageView({ project, slug, search, me }: { project: string; slug:
   // The page's questions and comments, whichever version is shown.
   useEffect(() => {
     const stop = new AbortController(), failed = (error: unknown) => { if (!stop.signal.aborted && !(error instanceof CallError && error.status === 404)) setAsksProblem(problemOf(error)); };
+    loadedMoreThreads.current = false;
     setAsksProblem(null);
     call<{ items: Decision[]; answerers: number | null }>('GET', `${path}/decisions`, undefined, stop.signal).then(setAsks, failed);
     call<Threads>('GET', `${path}/comments`, undefined, stop.signal).then(setThreads, failed);
-    return () => stop.abort();
+    return () => { stop.abort(); liveStop.current?.abort(); };
   }, [path, tries, asksTries]);
+  useLiveProjects([project], Boolean(me.live), () => {
+    if (pageRef.current === null || typeof pageRef.current !== 'object') return;
+    liveStop.current?.abort();
+    const stop = new AbortController();
+    liveStop.current = stop;
+    const { mode: currentMode, lang: currentLang } = theme.current;
+    call<Reading>('GET', `${path}?${new URLSearchParams({ mode: currentMode, lang: currentLang, ...(asked && { v: asked }) })}`, undefined, stop.signal).then((next) => {
+      if (stop.signal.aborted) return;
+      setPage((now) => {
+        if (now === null || typeof now !== 'object') return next;
+        // Same version: keep the current iframe/viewer URLs so the page never flickers or reloads.
+        if (now.version.n === next.version.n) return { ...next, frame: now.frame, viewer: now.viewer };
+        // Newer version published while reading latest: swap in the new version cleanly.
+        ready.current = false;
+        setSlow(false);
+        return next;
+      });
+    }, (error: unknown) => {
+      if (!stop.signal.aborted && error instanceof CallError && error.status === 404) setPage('gone');
+    });
+    call<{ items: Decision[]; answerers: number | null }>('GET', `${path}/decisions`, undefined, stop.signal).then((next) => {
+      if (stop.signal.aborted) return;
+      const prevSig = asksRef.current ? decisionSignature(asksRef.current.items) : null;
+      setAsksProblem(null);
+      setAsks(next);
+      if (prevSig !== null && prevSig !== decisionSignature(next.items)) dispatchEvent(new Event('lawh:decisions'));
+    }, () => undefined);
+    call<Threads>('GET', `${path}/comments`, undefined, stop.signal).then((next) => {
+      if (!stop.signal.aborted) setThreads((now) => mergeThreads(now, next, loadedMoreThreads.current));
+    }, () => undefined);
+  });
   const changeThread = (id: string, update: (now: Thread) => Thread) => setThreads((now) => now && { ...now, items: now.items.map((c) => (c.id === id ? update(c) : c)) });
   const removeThread = (id: string) => setThreads((now) => now && { ...now, items: now.items.filter((c) => c.id !== id) });
   const addThread = (next: Thread) => setThreads((now) => now && { ...now, items: [next, ...now.items.filter((c) => c.id !== next.id)] });
   const moreThreads = async () => {
     const next = await call<Threads>('GET', `${path}/comments?cursor=${threads!.next!}`);
+    loadedMoreThreads.current = true;
     setThreads((now) => now && { ...now, items: [...now.items, ...next.items.filter((c) => !now.items.some((o) => o.id === c.id))], next: next.next });
   };
   const answeredOne = (next: Decision) => {

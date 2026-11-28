@@ -146,12 +146,16 @@ const MATRIX: MatrixRow[] = [
   { method: 'GET', pattern: '^/app-api/decisions/count$', request: () => ({ path: '/decisions/count' }), expected: [200, 200, 200, 200, 200, 200] },
   { method: 'GET', pattern: '^/app-api/decisions/(dec_[0-9A-Z]{26})$', request: (fx) => ({ path: `/decisions/${fx.decisionId}` }), expected: [404, 200, 200, 200, 200, 200] },
   { method: 'POST', pattern: '^/app-api/decisions/(dec_[0-9A-Z]{26})/answers$', request: (fx) => ({ path: `/decisions/${fx.decisionId}/answers`, body: { revision: 1, seq: 0, optionId: 'a', notes: '' } }), expected: [404, 403, 403, 200, 200, 200] },
+
+  // Live WebSocket pings for browsers (ticket: viewer+; upgrade: ticket-authenticated)
+  { method: 'POST', pattern: '^/app-api/live/ticket$', request: () => ({ path: '/live/ticket', body: { project: 'one' } }), expected: [404, 201, 201, 201, 201, 201] },
+  { method: 'GET', pattern: '^/app-api/live$', open: true, request: () => ({ path: '/live?ticket=invalid' }), expected: [401, 401, 401, 401, 401, 401] },
 ];
 
 async function setupFixture(): Promise<Fixture> {
   await seedAgents();
   await sql('DELETE FROM team_members');
-  await sql("INSERT INTO settings(key, value_json, updated_at) VALUES('webhooks','true',1),('webhook_hosts','[\"hooks.example.com\"]',1) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json");
+  await sql("INSERT INTO settings(key, value_json, updated_at) VALUES('live','true',1),('webhooks','true',1),('webhook_hosts','[\"hooks.example.com\"]',1) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json");
   await sql(
     "INSERT INTO members(id, name, role, created_by, created_at) VALUES('r', 'Rami', 'member', 'o', 1)",
     "UPDATE members SET joined_at=1 WHERE id='r'",

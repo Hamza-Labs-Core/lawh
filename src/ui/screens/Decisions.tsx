@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
-import { type Answer, call, CallError, type Decision, type Listed, type Me, problemOf } from '../api';
+import { type Answer, call, CallError, type Decision, type Listed, type Me, problemOf, type ProjectName } from '../api';
 import { Failure, Fill, Heading, Link, useBusy, useSettings, useText } from '../app';
 import { day, digits } from '../i18n';
+import { useLiveProjects } from '../live';
 
 /**
  * What was chosen and written but not recorded yet, with the wording it was for. In memory only: closing the panel or
@@ -17,6 +18,10 @@ function draftFor(place: string, revision: number): { option: string | null; not
 
 /** Tells the bar to count again. */
 const changed = () => dispatchEvent(new Event('lawh:decisions'));
+
+/** Compact fingerprint for detecting whether a live refresh changed any decision state. */
+export const decisionSignature = (items: readonly Decision[]): string =>
+  items.map((d) => `${d.id}:${d.revision}:${d.status}:${d.answerSeq}:${d.agreement.length}`).join('|');
 
 const toAnswer = (d: Decision): boolean => d.status === 'open' || d.status === 'stale';
 /** How many are for this person to answer now. */
@@ -45,12 +50,17 @@ export function DecisionCard({ decision, answerers, me, level, onChange }: { dec
   const [editing, setEditing] = useState(false), [history, setHistory] = useState<Answer[] | null>(null), [said, setSaid] = useState(false), card = useRef<HTMLDivElement>(null);
   const Title = level, mine = decision.agreement.find((a) => a.answeredBy.id === me.id), needed = decision.answersNeeded, open = toAnswer(decision);
   // Another wording starts over: what was chosen was chosen for the old one. The notes stay, they may be long.
-  const lastRevision = useRef(decision.revision);
+  const lastRevision = useRef(decision.revision), lastSeq = useRef(decision.answerSeq);
   if (lastRevision.current !== decision.revision) {
     lastRevision.current = decision.revision;
     const next = { option: null, notes: draft.notes };
     if (next.notes) drafts.set(place, { revision: decision.revision, ...next }); else drafts.delete(place);
     setDraft(next);
+    setSaid(false);
+  }
+  if (lastSeq.current !== decision.answerSeq) {
+    lastSeq.current = decision.answerSeq;
+    if (history !== null && history.length < decision.answerSeq) setHistory(null);
   }
   const write = (change: Partial<typeof draft>) => { const next = { ...draft, ...change }; drafts.set(place, { revision: decision.revision, ...next }); setDraft(next); setSaid(false); };
   const take = (next: Decision) => { onChange(next); setHistory(next.history ?? null); changed(); };
@@ -149,20 +159,65 @@ const SHOWN = ['open', 'waiting', 'answered'] as const;
 export function Decisions({ search, me }: { search: string; me: Me }) {
   const t = useText(), { lang } = useSettings(), asked = new URLSearchParams(search).get('show'), show = SHOWN.find((s) => s === asked) ?? 'open';
   const [list, setList] = useState<Listed<Decision> | null>(null), [problem, setProblem] = useState<'offline' | 'wait' | 'failed' | null>(null), [tries, setTries] = useState(0), [busy, run] = useBusy(), stopped = useRef(new AbortController());
+  const [projects, setProjects] = useState<string[]>([]), keptIds = useRef(new Set<string>()), loadedMore = useRef(false), liveStop = useRef<AbortController | null>(null);
+  useEffect(() => {
+    if (!me.live) return;
+    const stop = new AbortController();
+    call<Listed<ProjectName>>('GET', '/projects', undefined, stop.signal).then((r) => setProjects(r.items.map((p) => p.slug)), () => undefined);
+    return () => stop.abort();
+  }, [me.live]);
   useEffect(() => {
     const stop = new AbortController();
     stopped.current = stop;
+    keptIds.current.clear();
+    loadedMore.current = false;
     setList(null); setProblem(null);
     call<Listed<Decision>>('GET', `/decisions?show=${show}`, undefined, stop.signal).then(setList, (error: unknown) => { if (!stop.signal.aborted) setProblem(problemOf(error)); });
-    return () => stop.abort();
+    return () => { stop.abort(); liveStop.current?.abort(); };
   }, [show, tries]);
+  useLiveProjects(projects.length > 0 ? projects : (list?.items.map((d) => d.project) ?? []), Boolean(me.live), (reason) => {
+    liveStop.current?.abort();
+    const stop = new AbortController();
+    liveStop.current = stop;
+    call<Listed<Decision>>('GET', `/decisions?show=${show}`, undefined, stop.signal).then((fresh) => {
+      if (stop.signal.aborted) return;
+      setProblem(null);
+      setList((now) => {
+        if (!now) return fresh;
+        const freshById = new Map(fresh.items.map((d) => [d.id, d]));
+        const items = [...fresh.items];
+        // Keep cards the user just answered in this view so "Recorded." does not vanish under their eyes.
+        if (reason !== 'manual') {
+          now.items.forEach((old, idx) => {
+            if (keptIds.current.has(old.id) && !freshById.has(old.id)) {
+              items.splice(Math.min(idx, items.length), 0, old);
+            }
+          });
+        } else {
+          keptIds.current.clear();
+        }
+        let nextCursor = fresh.next;
+        if (loadedMore.current) {
+          const seen = new Set(items.map((d) => d.id));
+          const tail = now.items.filter((d) => !seen.has(d.id));
+          items.push(...tail);
+          if (tail.length > 0) nextCursor = now.next;
+        }
+        if (decisionSignature(now.items) !== decisionSignature(items)) changed();
+        return { items, next: nextCursor };
+      });
+    }, () => undefined);
+  });
   const more = () => run(async () => {
     const { signal } = stopped.current;
     setProblem(null);
     try {
       const next = await call<Listed<Decision>>('GET', `/decisions?show=${show}&cursor=${list!.next!}`, undefined, signal);
       // One that was just answered can come again in a list by time.
-      if (!signal.aborted) setList((now) => ({ items: [...now!.items, ...next.items.filter((d) => !now!.items.some((o) => o.id === d.id))], next: next.next }));
+      if (!signal.aborted) {
+        loadedMore.current = true;
+        setList((now) => ({ items: [...now!.items, ...next.items.filter((d) => !now!.items.some((o) => o.id === d.id))], next: next.next }));
+      }
     } catch (error) { if (!signal.aborted) setProblem(problemOf(error)); }
   });
   const TITLES = { open: 'toAnswer', waiting: 'waiting', answered: 'answered' } as const;
@@ -178,8 +233,11 @@ export function Decisions({ search, me }: { search: string; me: Me }) {
         {list?.items.map((d) => (
           <li key={d.id}>
             <div class="card">
-              <p class="muted from"><Link to={`/p/${d.project}/${d.page.slug}`}><bdi lang={d.page.lang}>{d.page.title}</bdi></Link>{lang === 'ar' ? '، ' : ', '}<bdi>{d.projectName[lang]}</bdi></p>
-              <DecisionCard decision={d} answerers={d.answerers ?? null} me={me} level="h2" onChange={(next) => setList((now) => now && { ...now, items: now.items.map((o) => (o.id === next.id ? next : o)) })} />
+              <div class="from">
+                <p class="muted"><Link to={`/p/${d.project}/${d.page.slug}`}><bdi lang={d.page.lang}>{d.page.title}</bdi></Link>{lang === 'ar' ? '، ' : ', '}<bdi>{d.projectName[lang]}</bdi></p>
+                <Link class="plain as-button" to={`/p/${d.project}/${d.page.slug}`}>{t('openPage')}</Link>
+              </div>
+              <DecisionCard decision={d} answerers={d.answerers ?? null} me={me} level="h2" onChange={(next) => { keptIds.current.add(next.id); setList((now) => now && { ...now, items: now.items.map((o) => (o.id === next.id ? next : o)) }); }} />
             </div>
           </li>
         ))}
