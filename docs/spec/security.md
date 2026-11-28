@@ -95,7 +95,7 @@ The page shares a realm with the bridge and can forge any of these, so **no mess
 
 - Format `lawh_<keyId>_<secret>`, where the secret is 32 random bytes in base64url without padding (43 characters). D1 keeps `HMAC-SHA256(pepper, keyId + ':' + h)`, where `h` is the lowercase hex SHA-256 of those 43 ASCII characters (not of the raw bytes); the pepper is in the Secrets Store. The check is constant time. **Each agent has its own key**, so Lawh knows which agent did what, and one can be revoked without the others.
 - Each key has an expiry (90 days by default, 1 year at most), scopes, and a list of projects (or all).
-- Scopes: `pages:read`, `pages:write`, `decisions:read`, `comments:read`, `comments:write`. **No scope answers a decision, deletes a page or manages keys.** Those need a person's session at the right level.
+- Scopes: `pages:read`, `pages:write`, `decisions:read`, `comments:read`, `comments:write`. **No scope answers a decision or manages keys.** Agents with `pages:write` own pages in their projects and may soft-delete and restore them within the 30-day window. Answering decisions and managing keys need a person's session at the right level.
 - An agent belongs to one person, and its keys work in a project only while that person is the owner or manages the project. This is checked on every request. Removing the person, or moving the agent to another person, revokes the keys. Only the owner's agents can have a key for all projects. Keys don't change after they are made, except to be revoked.
 - A key sees 404, not 403, for projects it doesn't have.
 - `last_used_at` is written at most once an hour per key.
@@ -142,8 +142,8 @@ Every comment has `authorType` (`person` or `agent`), and a person's comment has
 | A page tries to record a decision | Opaque origin, no API reach, the bridge can't write |
 | A page copies itself out | No fetch, image, script, form, popup or frame navigation to another host. Leftovers in section 2 carry only its own content |
 | A page imitates the app | It draws only inside the frame; the app's bar, with project and author, stays visible; sign-in never appears inside a frame |
-| A leaked agent key | Scoped, expiring, revoked at once; it can't answer, delete or make keys; old versions stay |
-| Someone tricks a person into connecting the attacker's agent | The person must type a code at their own Lawh, after a warning. The agent can't answer, delete or make keys, shows in the list and the audit log, and is revoked at once |
+| A leaked agent key | Scoped, expiring, revoked at once; it can't answer decisions or make keys; soft-deleted pages are recoverable for 30 days and old versions stay |
+| Someone tricks a person into connecting the attacker's agent | The person must type a code at their own Lawh, after a warning. The agent can't answer decisions or make keys, soft-deleted pages stay restorable for 30 days, and it shows in the list and audit log and is revoked at once |
 | A fake or repeated ping | It carries no data; the client reads the real events with its key |
 | A leaked content URL | One version, at most 4 hours |
 | A leaked D1 copy | No usable keys or sessions (hashes only; the pepper is elsewhere). Page files aren't in D1, but titles, decisions and comments are |

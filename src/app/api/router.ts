@@ -6,7 +6,7 @@ import { getConnect, getProjectRequest, startConnect, startProjectRequest } from
 import { getDecision, listDecisions } from './decisions';
 import { listEvents } from './events';
 import { connectLive, getLiveTicket } from './live';
-import { getPage, getVersion, listPages, listProjects, listVersions, me, readFile, updatePage } from './pages';
+import { deletePage, getPage, getVersion, listPages, listProjects, listVersions, me, readFile, restorePage, updatePage } from './pages';
 import { commitPublish, putBlob, startPublish } from './publish';
 
 export interface Context {
@@ -36,6 +36,8 @@ export const routes: Route[] = [
   route('GET', '/pages', 'pages:read', listPages),
   route('GET', `/projects/${P}/pages/${S}`, 'pages:read', getPage),
   route('PATCH', `/projects/${P}/pages/${S}`, 'pages:write', updatePage),
+  route('DELETE', `/projects/${P}/pages/${S}`, 'pages:write', deletePage),
+  route('POST', `/projects/${P}/pages/${S}/restore`, 'pages:write', restorePage),
   route('GET', `/projects/${P}/pages/${S}/versions`, 'pages:read', listVersions),
   route('POST', `/projects/${P}/pages/${S}/versions`, 'pages:write', startPublish),
   route('GET', `/projects/${P}/pages/${S}/versions/${N}`, 'pages:read', getVersion),

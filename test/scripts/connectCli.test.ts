@@ -64,6 +64,21 @@ describe('lawh.mjs CLI connect & read behavior', () => {
         res.end(JSON.stringify({ currentVersion: 2, title: 'Demo' }));
         return;
       }
+      if (req.method === 'DELETE' && url.pathname === '/v1/projects/one/pages/demo') {
+        res.writeHead(204);
+        res.end();
+        return;
+      }
+      if (req.method === 'POST' && url.pathname === '/v1/projects/one/pages/demo/restore') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ id: 'pag_01TEST', project: 'one', slug: 'demo', url: `${baseUrl}/p/one/demo`, status: 'in_review' }));
+        return;
+      }
+      if (req.method === 'PATCH' && url.pathname === '/v1/projects/one/pages/demo') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ id: 'pag_01TEST', project: 'one', slug: 'demo', url: `${baseUrl}/p/one/demo`, status: 'archived' }));
+        return;
+      }
       if (req.method === 'GET' && url.pathname === '/v1/projects/one/pages/demo/versions/2/file') {
         const file = url.searchParams.get('path');
         if (file === 'index.html') {
@@ -157,6 +172,18 @@ describe('lawh.mjs CLI connect & read behavior', () => {
     const htmlRaw = await runCli(['read', 'one', 'demo', '--file', 'index.html'], env);
     expect(htmlRaw.status, htmlRaw.stderr).toBe(0);
     expect(htmlRaw.stdout).toBe('<h1>Hello</h1>');
+
+    const delRes = await runCli(['delete', 'one', 'demo', '--json'], env);
+    expect(delRes.status, delRes.stderr).toBe(0);
+    expect(JSON.parse(delRes.stdout)).toEqual({ deleted: true, project: 'one', slug: 'demo' });
+
+    const restRes = await runCli(['restore', 'one', 'demo', '--json'], env);
+    expect(restRes.status, restRes.stderr).toBe(0);
+    expect(JSON.parse(restRes.stdout)).toMatchObject({ project: 'one', slug: 'demo', status: 'in_review' });
+
+    const archRes = await runCli(['archive', 'one', 'demo', '--json'], env);
+    expect(archRes.status, archRes.stderr).toBe(0);
+    expect(JSON.parse(archRes.stdout)).toMatchObject({ project: 'one', slug: 'demo', status: 'archived' });
   });
 
   it('passes macOS keychain credentials via stdin (`security -i`) and never in argv', async () => {
