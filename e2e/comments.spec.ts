@@ -291,6 +291,8 @@ test('earlier replies with equal timestamps and concurrent new replies are all k
 
 test('a delayed reply response does not bring back a reply deleted meanwhile', async ({ page, member, ask }) => {
   await wide(page);
+  // Keep live pings off for this test so "New reply" arrives only when the delayed POST response is released.
+  await page.route('**/app-api/live/ticket', (route) => route.fulfill({ status: 404, json: { code: 'feature_off', message: 'Off' } }));
   const asked = await ask([], { like: 'good' }), first = await write(asked, member, 'Root', { level: 3, at: 1 });
   await write(asked, member, 'Old reply', { in: first, level: 3, at: 2 });
   await open(page, member, asked.path); await ready(page); await opener(page).click();
