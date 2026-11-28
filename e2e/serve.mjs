@@ -61,7 +61,7 @@ const db = async (...statements) => {
 const keyId = `key_${'0'.repeat(26)}`, secret = randomBytes(32).toString('base64url');
 const mac = createHmac('sha256', PEPPER).update(`${keyId}:${createHash('sha256').update(secret).digest('hex')}`).digest('hex');
 await db(
-  "INSERT INTO settings(key,value_json,updated_at) VALUES('instance','true',1),('teams','true',1)",
+  "INSERT INTO settings(key,value_json,updated_at) VALUES('instance','true',1),('teams','true',1),('live','true',1)",
   "INSERT INTO projects(id,slug,name_en,name_ar,created_at) VALUES('p1','one','One','واحد',1),('p2','two','Two','اثنان',1)",
   "INSERT INTO members(id,name,role,created_at) VALUES('o','Owner','owner',1)", 'UPDATE members SET joined_at=1',
   "INSERT INTO agents(id,member_id,name,created_at) VALUES('a','o','bot',1)",

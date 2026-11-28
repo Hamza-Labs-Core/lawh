@@ -14,6 +14,8 @@ const FALLBACK_HEADERS = {
 
 /** Adds the host's headers. A route may set its own CSP or caching; nothing else of it is kept. */
 function withHeaders(response: Response, headers: Record<string, string>): Response {
+  // WebSocket 101 Switching Protocols responses cannot be re-wrapped with `new Response(...)`.
+  if (response.status === 101 || response.webSocket) return response;
   const result = new Response(response.body, response);
   for (const [name, value] of Object.entries(headers)) {
     if (name.toLowerCase() !== 'content-security-policy' || !result.headers.get(name)) result.headers.set(name, value);

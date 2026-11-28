@@ -2,6 +2,17 @@
 
 All notable changes to Lawh are documented in this file.
 
+## [1.4.0] - 2026-11-28
+
+### Added
+- **Live browser updates over WebSockets:** Added person-authenticated `POST /app-api/live/ticket` and `GET /app-api/live` endpoints backed by the existing per-project `LiveProject` Durable Object, plus `live` status in `GET /app-api/me`.
+- **Automatic UI syncing across screens:** Page views, the Decisions inbox, Comments, and Library now subscribe to live WebSocket pings (when **Live pings** is on), refresh on tab focus/visibility/bfcache restore and active-tab clicks, and fall back to 30-second polling when live pings are off — preserving unsaved drafts and avoiding iframe flicker until a new page version is published.
+- **Prominent "Open page" link on Decisions cards:** Each card under **Decisions** now highlights its page link and includes an **Open page** button to jump straight to the page where the decision lives.
+- **Background listening guidance in `SKILL.md`:** Documented running `lawh.mjs wait` / `lawh.mjs listen` in the background after publishing decisions so agents wake up automatically when people answer or comment.
+
+### Fixed
+- **Cloudflare Workers HTTP 101 WebSocket upgrades (`withHeaders`):** Stopped re-wrapping HTTP `101 Switching Protocols` responses in `new Response(...)`, which previously threw in Workers and prevented live WebSockets from connecting for both agents (`/v1/events/live`) and browsers (`/app-api/live`).
+
 ## [1.3.1] - 2026-11-27
 
 ### Improved

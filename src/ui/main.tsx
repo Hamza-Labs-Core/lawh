@@ -37,8 +37,9 @@ function Nav({ path }: { path: string }) {
     const onChanged = () => load(true);
     const onVisible = () => { if (document.visibilityState === 'visible') load(false); };
     addEventListener('lawh:decisions', onChanged);
+    addEventListener('lawh:refresh', onChanged);
     document.addEventListener('visibilitychange', onVisible);
-    return () => { inFlight.current?.abort(); inFlight.current = null; removeEventListener('lawh:decisions', onChanged); document.removeEventListener('visibilitychange', onVisible); };
+    return () => { inFlight.current?.abort(); inFlight.current = null; removeEventListener('lawh:decisions', onChanged); removeEventListener('lawh:refresh', onChanged); document.removeEventListener('visibilitychange', onVisible); };
   }, []);
   useEffect(() => { load(false); }, [path]);
   const n = waiting ? digits(lang, waiting.count) + (waiting.more ? '+' : '') : '';

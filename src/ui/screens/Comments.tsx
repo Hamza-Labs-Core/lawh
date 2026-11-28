@@ -1,9 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { newId } from '../../shared/ids';
-import { call, CallError, type Comment, type Listed, type Me, problemOf, type Thread } from '../api';
+import { call, CallError, type Comment, type Listed, type Me, problemOf, type ProjectName, type Thread } from '../api';
 import { Failure, Fill, Heading, Link, useBusy, useSettings, useText } from '../app';
 import type { Section } from '../bridgeHost';
 import { digits, moment } from '../i18n';
+import { useLiveProjects } from '../live';
 
 /** What was written but not sent. In memory only, cleared on sign-out. With its id: sent again after a lost reply, it is written once. */
 const drafts = new Map<string, { text: string; id: string }>();
@@ -59,6 +60,27 @@ function One({ comment, me, onDelete }: { comment: Comment; me: Me; onDelete: ()
   );
 }
 
+/** Preserves older already-loaded replies on a thread while taking the server's newest 50. */
+export function mergeThread(now: Thread, next: Thread): Thread {
+  const fresh = next.replies.filter((c) => !deletedReplies.has(c.id)), first = fresh[0], have = new Set(fresh.map((c) => c.id));
+  const older = next.moreReplies === null || !first ? [] : now.replies.filter((c) => !have.has(c.id) && !deletedReplies.has(c.id) && (c.createdAt < first.createdAt || (c.createdAt === first.createdAt && c.id < first.id)));
+  return { ...next, replies: [...older, ...fresh], moreReplies: older.length > 0 ? now.moreReplies : next.moreReplies };
+}
+
+/** Merges a fresh first page of threads into the current list without dropping older replies or extra loaded pages. */
+export function mergeThreads<T extends Listed<Thread>>(prev: T | null, fresh: T, keepTail: boolean): T {
+  if (!prev) return fresh;
+  const prevById = new Map(prev.items.map((c) => [c.id, c]));
+  const head = fresh.items.map((c) => {
+    const old = prevById.get(c.id);
+    return old ? mergeThread(old, c) : c;
+  });
+  if (!keepTail) return { ...fresh, items: head };
+  const headIds = new Set(head.map((c) => c.id));
+  const tail = prev.items.filter((c) => !headIds.has(c.id));
+  return { ...fresh, items: [...head, ...tail], next: tail.length > 0 ? prev.next : fresh.next };
+}
+
 export interface ThreadChange { change: (id: string, update: (now: Thread) => Thread) => void; remove: (id: string) => void }
 
 export function ThreadCard({ thread, me, change, remove, title }: { thread: Thread; me: Me; title?: preact.ComponentChildren } & ThreadChange) {
@@ -77,12 +99,7 @@ export function ThreadCard({ thread, me, change, remove, title }: { thread: Thre
       });
     });
   };
-  // The server's newest 50, and what was already shown before them (ordered by createdAt, id), excluding replies deleted meanwhile.
-  const take = (next: Thread) => change(thread.id, (now) => {
-    const fresh = next.replies.filter((c) => !deletedReplies.has(c.id)), first = fresh[0], have = new Set(fresh.map((c) => c.id));
-    const older = next.moreReplies === null || !first ? [] : now.replies.filter((c) => !have.has(c.id) && !deletedReplies.has(c.id) && (c.createdAt < first.createdAt || (c.createdAt === first.createdAt && c.id < first.id)));
-    return { ...next, replies: [...older, ...fresh], moreReplies: older.length > 0 ? now.moreReplies : next.moreReplies };
-  });
+  const take = (next: Thread) => change(thread.id, (now) => mergeThread(now, next));
   const resolve = thread.mayResolve && <button class="plain" type="button" disabled={busy} onClick={() => act(async () => { take(await call<Thread>('PUT', `/comments/${thread.id}/resolved`, { resolved: thread.resolvedAt === null })); box.current?.focus(); })}>{t(thread.resolvedAt === null ? 'resolve' : 'reopen')}</button>;
   return (
     <article class="thread" ref={box} tabIndex={-1} data-resolved={thread.resolvedAt !== null}>
@@ -159,15 +176,31 @@ export function CommentList({ threads, outline, versionN, path, me, onAdd, onMor
 export function Comments({ me }: { me: Me }) {
   const t = useText(), { lang } = useSettings();
   const [list, setList] = useState<Listed<Thread> | null>(null), [problem, setProblem] = useState<'offline' | 'wait' | 'failed' | null>(null), [tries, setTries] = useState(0), [busy, run] = useBusy();
+  const [projects, setProjects] = useState<string[]>([]), loadedMore = useRef(false), liveStop = useRef<AbortController | null>(null);
+  useEffect(() => {
+    if (!me.live) return;
+    const stop = new AbortController();
+    call<Listed<ProjectName>>('GET', '/projects', undefined, stop.signal).then((r) => setProjects(r.items.map((p) => p.slug)), () => undefined);
+    return () => stop.abort();
+  }, [me.live]);
   useEffect(() => {
     const stop = new AbortController();
+    loadedMore.current = false;
     setProblem(null);
     call<Listed<Thread>>('GET', '/comments', undefined, stop.signal).then(setList, (error: unknown) => { if (!stop.signal.aborted) setProblem(problemOf(error)); });
-    return () => stop.abort();
+    return () => { stop.abort(); liveStop.current?.abort(); };
   }, [tries]);
+  useLiveProjects(projects.length > 0 ? projects : (list?.items.map((c) => c.project ?? '') ?? []), Boolean(me.live), () => {
+    liveStop.current?.abort();
+    const stop = new AbortController();
+    liveStop.current = stop;
+    call<Listed<Thread>>('GET', '/comments', undefined, stop.signal).then((fresh) => {
+      if (!stop.signal.aborted) { setProblem(null); setList((now) => mergeThreads(now, fresh, loadedMore.current)); }
+    }, () => undefined);
+  });
   const more = () => run(async () => {
     setProblem(null);
-    try { const next = await call<Listed<Thread>>('GET', `/comments?cursor=${list!.next!}`); setList((now) => ({ items: [...now!.items, ...next.items], next: next.next })); } catch (error) { setProblem(problemOf(error)); }
+    try { const next = await call<Listed<Thread>>('GET', `/comments?cursor=${list!.next!}`); loadedMore.current = true; setList((now) => ({ items: [...now!.items, ...next.items], next: next.next })); } catch (error) { setProblem(problemOf(error)); }
   });
   const change = (id: string, update: (now: Thread) => Thread) => setList((now) => now && { ...now, items: now.items.map((c) => (c.id === id ? { ...c, ...update(c) } : c)) });
   const remove = (id: string) => setList((now) => now && { ...now, items: now.items.filter((c) => c.id !== id) });

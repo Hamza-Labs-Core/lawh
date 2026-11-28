@@ -75,4 +75,4 @@ export interface WebhookItem { id: string; project: ProjectName; url: string; ev
 export interface FailedDelivery { webhookId: string; eventSeq: number; url: string; project: ProjectName; eventType: string; attempts: number; lastCode: number | null; updatedAt: number; eventAt: number }
 
 /** `manages`: manages at least one project. `managesTeam`: manages at least one team. */
-export interface Me { id: string; name: string; isOwner: boolean; instance: boolean; manages: boolean; managesTeam: boolean; webhooks: boolean; teams: boolean }
+export interface Me { id: string; name: string; isOwner: boolean; instance: boolean; manages: boolean; managesTeam: boolean; webhooks: boolean; teams: boolean; live?: boolean }

@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { call, CallError, type Listed, type Me, type PageItem, problemOf, type ProjectName, type Status } from '../api';
 import { Failure, Fill, go, Heading, Link, useSettings, useText } from '../app';
 import { day, digits } from '../i18n';
+import { useLiveProjects } from '../live';
 
 const STATUSES: Status[] = ['draft', 'in_review', 'decided', 'archived'];
 const KEYS = ['q', 'project', 'status', 'tag'] as const;
@@ -18,7 +19,7 @@ export function Library({ search, me }: { search: string; me: Me }) {
   const [projects, setProjects] = useState<ProjectName[] | null>(null), [projectsProblem, setProjectsProblem] = useState<'offline' | 'wait' | 'failed' | null>(null), [list, setList] = useState<Listed<PageItem> | null>(null), [tries, setTries] = useState(0), [projectTries, setProjectTries] = useState(0);
   const [problem, setProblem] = useState<'offline' | 'wait' | 'failed' | 'filter' | null>(null);
   // Ends with the list it belongs to: "Show more" of an old list must not touch the new one.
-  const stopList = useRef(new AbortController()), loadingNow = useRef(false), [loadingMore, setLoadingMore] = useState(false);
+  const stopList = useRef(new AbortController()), loadingNow = useRef(false), loadedMore = useRef(false), liveStop = useRef<AbortController | null>(null), [loadingMore, setLoadingMore] = useState(false);
   // On their own: the filters are there even when a filter in the address is wrong.
   useEffect(() => {
     if (projects !== null) return;
@@ -30,12 +31,29 @@ export function Library({ search, me }: { search: string; me: Me }) {
   useEffect(() => {
     const stop = new AbortController();
     stopList.current = stop;
+    loadedMore.current = false;
     setList(null); setProblem(null); setLoadingMore(false); loadingNow.current = false;
     call<Listed<PageItem>>('GET', `/pages${query && `?${query}`}`, undefined, stop.signal).then(setList, (error: unknown) => {
       if (!stop.signal.aborted) setProblem(query && error instanceof CallError && (error.status === 404 || error.status === 422) ? 'filter' : problemOf(error));
     });
-    return () => stop.abort();
+    return () => { stop.abort(); liveStop.current?.abort(); };
   }, [query, tries]);
+  useLiveProjects(filters.project ? [filters.project] : (projects?.map((p) => p.slug) ?? []), Boolean(me.live), () => {
+    if (loadingNow.current) return;
+    liveStop.current?.abort();
+    const stop = new AbortController();
+    liveStop.current = stop;
+    call<Listed<PageItem>>('GET', `/pages${query && `?${query}`}`, undefined, stop.signal).then((fresh) => {
+      if (stop.signal.aborted) return;
+      setProblem(null);
+      setList((now) => {
+        if (!now || !loadedMore.current) return fresh;
+        const headIds = new Set(fresh.items.map((p) => p.id));
+        const tail = now.items.filter((p) => !headIds.has(p.id));
+        return { items: [...fresh.items, ...tail], next: tail.length > 0 ? now.next : fresh.next };
+      });
+    }, () => undefined);
+  });
   const set = (change: Partial<Filters>) => { const next = queryOf({ ...filters, ...change }); go(next ? `/?${next}` : '/'); };
   const more = async () => {
     const { signal } = stopList.current;
@@ -45,7 +63,10 @@ export function Library({ search, me }: { search: string; me: Me }) {
     setLoadingMore(true); setProblem(null);
     try {
       const next = await call<Listed<PageItem>>('GET', `/pages?${query}&cursor=${list!.next!}`, undefined, signal);
-      if (!signal.aborted) setList((now) => ({ items: [...now!.items, ...next.items], next: next.next }));
+      if (!signal.aborted) {
+        loadedMore.current = true;
+        setList((now) => ({ items: [...now!.items, ...next.items], next: next.next }));
+      }
     } catch (error) { if (!signal.aborted) setProblem(problemOf(error)); }
     if (!signal.aborted) { loadingNow.current = false; setLoadingMore(false); }
   };
