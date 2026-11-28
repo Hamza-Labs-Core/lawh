@@ -75,6 +75,7 @@ export async function deletePage(ctx: SignedIn): Promise<Response> {
     }
     throw error;
   }
+  ctx.ctx.waitUntil(notifyLive(env, page.project_id).catch(() => undefined));
   return new Response(null, { status: 204 });
 }
 
@@ -126,6 +127,7 @@ export async function restorePage(ctx: SignedIn): Promise<Response> {
     }
     throw error;
   }
+  ctx.ctx.waitUntil(notifyLive(env, page.project_id).catch(() => undefined));
   const project = await env.DB.prepare('SELECT slug FROM projects WHERE id = ?').bind(page.project_id).first<{ slug: string }>();
   return Response.json({ project: project!.slug, slug: page.slug });
 }

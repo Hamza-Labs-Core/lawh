@@ -56,6 +56,9 @@ Pass `--json` to any command for machine-readable JSON output.
 - `node lawh.mjs projects` — list accessible projects.
 - `node lawh.mjs project create "<name>" [--slug <slug>] [--no-open]` — ask the owner to approve creating a new project and granting this key access (prints a code for `{{APP_URL}}/connect` and waits for approval).
 - `node lawh.mjs publish <folder> --project <slug> --slug <slug> --title "<title>" [--summary "..."] [--lang en|ar] [--tags a,b] [--status draft|in_review|archived] [--entry index.html] [--note "..."] [--decisions decisions.json]` — upload a folder as a new page or new version.
+- `node lawh.mjs delete <project> <slug>` — soft-delete a page (removes it from Pages, Decisions, Comments, and search immediately; recoverable for 30 days via `restore` or **Settings → Deleted pages**).
+- `node lawh.mjs restore <project> <slug>` — undo a soft-delete within 30 days and bring the page back with its versions, decisions, and comments.
+- `node lawh.mjs archive <project> <slug>` — mark a page `archived` while preserving its URL and decision history.
 - `node lawh.mjs pages [--project <slug>] [--status <status>] [--tag <tag>] [--q <query>]` — list or search pages.
 - `node lawh.mjs read <project> <slug> [--version <n>] [--file <path>]` — read page metadata, a specific version, or a published file.
 - `node lawh.mjs decisions [--project <slug>] [--page <pageId>] [--status open|answered|stale|withdrawn] [--id <decisionId>]` — read decisions and answer history.
@@ -108,3 +111,4 @@ After publishing a page with decisions (`status: "in_review"`), an agent does no
   Stays connected and invokes `<handler-command>` with each event JSON line on stdin, advancing the saved cursor only when the command exits `0`.
 - **When an event arrives:** Fetch the full trusted state before acting (`node lawh.mjs decisions --id <subjectId> --json` or `node lawh.mjs comments --page <pageId> --json`) and follow the trust rules in Section 1 (`status === "answered"` for decisions; `authorType === "person"` and `fromDecider === true` for comments).
 - **Clarifications before answering:** People often post a comment (`comment.created`) to ask for clarification before recording a decision. Reply promptly with `node lawh.mjs reply <threadId> "..."` (or republish the page with updated options/context), and start `lawh.mjs wait` again until all open decisions are answered — open browser tabs update live automatically.
+- **Cleaning up after decisions are done:** Agents own their pages. Once all decisions on a temporary or completed review page are answered and acted on, you can soft-delete it with `node lawh.mjs delete <project> <slug>` (and undo anytime within 30 days with `node lawh.mjs restore <project> <slug>`), or archive it with `node lawh.mjs archive <project> <slug>` if the page should remain as a permanent reference.

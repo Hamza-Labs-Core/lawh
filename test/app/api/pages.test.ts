@@ -154,6 +154,43 @@ describe('changing a page', () => {
       expect((await call(path, { token })).status, path).toBe(404);
     }
   });
+
+  it('soft-deletes and restores a page within 30 days, updating search, decisions, and audit log', async () => {
+    await patch({ title: 'Hello world' }, 'del-prep');
+    expect((await json(await call('/v1/pages?q=hello', { token }))).items).toHaveLength(1);
+    const readOnly = (await makeKey({ scopes: ['pages:read'] })).token;
+    const otherProj = (await makeKey({ projects: ['p2'] })).token;
+
+    // Requires pages:write and project access.
+    expect(await code(await call('/v1/projects/one/pages/page', { method: 'DELETE', token: readOnly }))).toEqual([403, 'forbidden']);
+    expect(await code(await call('/v1/projects/one/pages/page', { method: 'DELETE', token: otherProj }))).toEqual([404, 'not_found']);
+    // Cannot restore a page that is not deleted.
+    expect(await code(await call('/v1/projects/one/pages/page/restore', { method: 'POST', token }))).toEqual([404, 'not_found']);
+
+    // Soft-delete removes page from reads, listings, and search, and writes an agent audit entry.
+    expect((await call('/v1/projects/one/pages/page', { method: 'DELETE', token })).status).toBe(204);
+    expect((await call('/v1/projects/one/pages/page', { token })).status).toBe(404);
+    expect((await json(await call('/v1/pages?project=one', { token }))).items).toEqual([]);
+    expect((await json(await call('/v1/pages?q=hello', { token }))).items).toEqual([]);
+    // Second delete returns 404.
+    expect(await code(await call('/v1/projects/one/pages/page', { method: 'DELETE', token }))).toEqual([404, 'not_found']);
+    expect(await one("SELECT actor_type, actor_id, action FROM audit WHERE action='page.delete'")).toEqual({ actor_type: 'agent', actor_id: 'ao', action: 'page.delete' });
+
+    // Restore brings the page back into reads, listings, and search, and writes an agent audit entry.
+    expect(await code(await call('/v1/projects/one/pages/page/restore', { method: 'POST', token: readOnly }))).toEqual([403, 'forbidden']);
+    expect(await code(await call('/v1/projects/one/pages/page/restore', { method: 'POST', token: otherProj }))).toEqual([404, 'not_found']);
+    const restored = await call('/v1/projects/one/pages/page/restore', { method: 'POST', token });
+    expect(restored.status).toBe(200);
+    expect(await json(restored)).toMatchObject({ project: 'one', slug: 'page', title: 'Hello world', currentVersion: 1 });
+    expect((await call('/v1/projects/one/pages/page', { token })).status).toBe(200);
+    expect((await json(await call('/v1/pages?q=hello', { token }))).items).toHaveLength(1);
+    expect(await one("SELECT actor_type, actor_id, action FROM audit WHERE action='page.restore'")).toEqual({ actor_type: 'agent', actor_id: 'ao', action: 'page.restore' });
+
+    // Past the 30-day purge cutoff, restore is refused with 404.
+    expect((await call('/v1/projects/one/pages/page', { method: 'DELETE', token })).status).toBe(204);
+    await sql(`UPDATE pages SET deleted_at=${Date.now() - 31 * 86_400_000} WHERE slug='page'`);
+    expect(await code(await call('/v1/projects/one/pages/page/restore', { method: 'POST', token }))).toEqual([404, 'not_found']);
+  });
 });
 
 describe('queries', () => {
@@ -193,6 +230,8 @@ describe('queries', () => {
         expect((await go(`/v1/decisions/${listed.items[0].id}`)).status).toBe(200);
       }
       await go('/v1/me'); await go('/v1/projects');
+      expect((await go(`/v1/projects/one/pages/q${i}`, { method: 'DELETE' })).status).toBe(204);
+      expect((await go(`/v1/projects/one/pages/q${i}/restore`, { method: 'POST' })).status).toBe(200);
     }
     const left = await json(await call('/v1/projects/one/pages/left/versions', { token, method: 'POST', json: await (await import('./helpers')).manifest({ 'index.html': 'left' }), idem: 'left' }));
     await (await import('./helpers')).put(token, left.uploadId, 'left');

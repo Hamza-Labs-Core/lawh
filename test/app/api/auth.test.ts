@@ -104,6 +104,8 @@ describe('every route and every kind of key', () => {
     'GET ^/v1/pages$': () => '/v1/pages?project=one',
     'GET page': () => '/v1/projects/one/pages/page',
     'PATCH page': () => '/v1/projects/one/pages/page',
+    'DELETE page': () => '/v1/projects/one/pages/page',
+    'POST restore': () => '/v1/projects/one/pages/page/restore',
     'GET versions': () => '/v1/projects/one/pages/page/versions',
     'POST versions': () => '/v1/projects/one/pages/page/versions',
     'GET version': () => '/v1/projects/one/pages/page/versions/1',

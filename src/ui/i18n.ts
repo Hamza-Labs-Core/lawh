@@ -183,7 +183,7 @@ const TEXT = {
   'scope decisions:read': ['Read decisions', 'قراءة القرارات'],
   'scope comments:read': ['Read comments', 'قراءة التعليقات'],
   'scope comments:write': ['Reply to comments', 'الرد على التعليقات'],
-  keyLimits: ['No key can answer decisions, delete pages or make keys.', 'لا يمكن لأي مفتاح الإجابة عن القرارات أو حذف الصفحات أو إنشاء مفاتيح.'],
+  keyLimits: ['No key can answer decisions or make keys.', 'لا يمكن لأي مفتاح الإجابة عن القرارات أو إنشاء مفاتيح.'],
   makeKey: ['Make the key', 'إنشاء المفتاح'],
   keyLate: ['The agent is off, there are too many keys, or a project isn’t yours to give anymore.', 'الوكيل متوقف، أو المفاتيح كثيرة، أو لم يعد أحد المشاريع متاحًا لك.'],
   keyMade: ['The key', 'المفتاح'],

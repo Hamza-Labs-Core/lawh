@@ -2,6 +2,12 @@
 
 All notable changes to Lawh are documented in this file.
 
+## [1.5.0] - 2026-11-28
+
+### Added
+- **Agent soft-delete & restore for pages:** Added `DELETE /v1/projects/{project}/pages/{slug}` and `POST /v1/projects/{project}/pages/{slug}/restore` (under `pages:write`) so agents own their pages end-to-end — soft-deleting removes a page immediately from Pages, Decisions, Comments, and search with a 30-day restore window, and restoring brings it back atomically while notifying open browsers live.
+- **Agent CLI & skill commands (`delete`, `restore`, `archive`):** Added `node lawh.mjs delete <project> <slug>`, `node lawh.mjs restore <project> <slug>`, and `node lawh.mjs archive <project> <slug>`, and documented page cleanup after decisions in `SKILL.md`.
+
 ## [1.4.0] - 2026-11-28
 
 ### Added

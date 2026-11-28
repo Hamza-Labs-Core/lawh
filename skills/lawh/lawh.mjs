@@ -506,6 +506,9 @@ Commands:
   projects [--json]
   project create <name> [--slug <slug>] [--no-open] [--json]
   publish <folder> --project <slug> --slug <slug> [--title ...] [--decisions file.json] [--json]
+  delete <project> <slug> [--json]
+  restore <project> <slug> [--json]
+  archive <project> <slug> [--json]
   pages [--project <slug>] [--status <status>] [--tag <tag>] [--q <query>] [--limit <n>] [--cursor <c>] [--json]
   read <project> <slug> [--version <n>] [--file <path>] [--json]
   decisions [--project <slug>] [--page <pageId>] [--status <status>] [--id <decId>] [--json]
@@ -555,6 +558,33 @@ Commands:
     const qs = q.toString();
     const data = await apiRequest(cred, 'GET', `/v1/pages${qs ? `?${qs}` : ''}`);
     printOut(data, asJson, data.items.map((p) => `${p.project}/${p.slug}\t[${p.status}]\t${p.title}`).join('\n') || 'No pages.');
+    return;
+  }
+
+  if (cmd === 'delete') {
+    const [project, slug] = positional;
+    if (!project || !slug) die('Usage: lawh.mjs delete <project> <slug> [--json]');
+    await apiRequest(cred, 'DELETE', `/v1/projects/${encodeURIComponent(project)}/pages/${encodeURIComponent(slug)}`);
+    printOut({ deleted: true, project, slug }, asJson, `Deleted ${project}/${slug} (recoverable for 30 days via \`lawh.mjs restore ${project} ${slug}\` or Settings -> Deleted pages).`);
+    return;
+  }
+
+  if (cmd === 'restore') {
+    const [project, slug] = positional;
+    if (!project || !slug) die('Usage: lawh.mjs restore <project> <slug> [--json]');
+    const data = await apiRequest(cred, 'POST', `/v1/projects/${encodeURIComponent(project)}/pages/${encodeURIComponent(slug)}/restore`);
+    printOut(data, asJson, `Restored ${data.project}/${data.slug} (${data.url})`);
+    return;
+  }
+
+  if (cmd === 'archive') {
+    const [project, slug] = positional;
+    if (!project || !slug) die('Usage: lawh.mjs archive <project> <slug> [--json]');
+    const data = await apiRequest(cred, 'PATCH', `/v1/projects/${encodeURIComponent(project)}/pages/${encodeURIComponent(slug)}`, {
+      body: { status: 'archived' },
+      idem: true,
+    });
+    printOut(data, asJson, `Archived ${data.project}/${data.slug} (${data.status})`);
     return;
   }
 

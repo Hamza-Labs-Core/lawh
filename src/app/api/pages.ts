@@ -3,8 +3,9 @@ import { conflict, invalid, notFound } from '../../shared/errors';
 import { matchesEtag } from '../../shared/etag';
 import { newId } from '../../shared/ids';
 import { encodeCursor, listPageRows, pageLimit, readCursor, tagsOf } from '../pages/list';
+import { PURGE_AFTER } from '../housekeeping';
 import { type Project, projectBySlug, projectJson, usableProjects } from './auth';
-import { detailStatements, indexStatements } from '../search';
+import { detailStatements, indexStatements, unindexStatements } from '../search';
 import { entryTextOf } from '../search/entry';
 import { dispatchOutbox } from '../webhooks/deliver';
 import { notifyLive } from './live';
@@ -135,6 +136,52 @@ export async function updatePage(ctx: Context): Promise<Response> {
     if (String(error).includes('malformed JSON')) throw conflict('The page changed meanwhile. Read it again.');
     throw error;
   }
+}
+
+/** Soft-deletes a page on behalf of an agent with `pages:write`. Recoverable for 30 days in Settings -> Deleted pages or via restore. */
+export async function deletePage(ctx: Context): Promise<Response> {
+  const { env, caller } = ctx;
+  const project = await projectBySlug(env, caller, ctx.params[0]!);
+  const page = await findPage(env, project, ctx.params[1]!);
+  const now = Date.now();
+  await env.DB.batch([
+    env.DB.prepare('UPDATE pages SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL').bind(now, page.id),
+    env.DB.prepare("INSERT INTO audit(at, actor_type, actor_id, action, subject_id) SELECT ?, 'agent', ?, 'page.delete', ? WHERE changes() = 1").bind(now, caller.agentId, page.id),
+    ...unindexStatements(env, page.id),
+  ]);
+  ctx.ctx.waitUntil(notifyLive(env, page.project_id).catch(() => undefined));
+  return new Response(null, { status: 204 });
+}
+
+/** Restores (undoes soft-delete of) a page within the 30-day retention window on behalf of an agent with `pages:write`. */
+export async function restorePage(ctx: Context): Promise<Response> {
+  const { env, caller } = ctx;
+  const project = await projectBySlug(env, caller, ctx.params[0]!);
+  const page = await env.DB.prepare('SELECT * FROM pages WHERE project_id = ? AND slug = ?').bind(project.id, ctx.params[1]!).first<PageRow>();
+  if (!page || page.deleted_at === null) throw notFound();
+  const now = Date.now();
+  if (page.deleted_at < now - PURGE_AFTER + 60_000) throw notFound();
+  const updatedAt = Math.max(now, page.updated_at + 1);
+  const tags = (await tagsOf(env, [page.id])).get(page.id) ?? [];
+  const bodyText = await entryTextOf(env, page.id, page.current_version);
+  try {
+    await env.DB.batch([
+      env.DB.prepare("SELECT CASE WHEN EXISTS (SELECT 1 FROM page_versions WHERE page_id = ? AND n = ?) THEN 1 ELSE json('purged') END").bind(page.id, page.current_version),
+      env.DB.prepare('UPDATE pages SET deleted_at = NULL, updated_at = MAX(updated_at + 1, ?) WHERE id = ? AND deleted_at = ?').bind(updatedAt, page.id, page.deleted_at),
+      env.DB.prepare("SELECT CASE WHEN changes() = 1 THEN 1 ELSE json('restored') END"),
+      ...indexStatements(env, page.id, { title: page.title, summary: page.summary, tags }, bodyText),
+      env.DB.prepare("INSERT INTO audit(at, actor_type, actor_id, action, subject_id) VALUES(?, 'agent', ?, 'page.restore', ?)").bind(now, caller.agentId, page.id),
+    ]);
+  } catch (error) {
+    if (String(error).includes('malformed JSON')) {
+      const exists = await env.DB.prepare('SELECT 1 FROM pages p JOIN page_versions v ON v.page_id = p.id AND v.n = p.current_version WHERE p.id = ?').bind(page.id).first();
+      if (!exists) throw notFound();
+      throw conflict('It was restored meanwhile.');
+    }
+    throw error;
+  }
+  ctx.ctx.waitUntil(notifyLive(env, page.project_id).catch(() => undefined));
+  return Response.json(pageJson(ctx, project, { ...page, deleted_at: null, updated_at: updatedAt }, tags));
 }
 
 export interface VersionRow { id: string; n: number; note: string; bytes: number; file_count: number; agent: string; created_at: number }
