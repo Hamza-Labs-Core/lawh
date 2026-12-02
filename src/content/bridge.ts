@@ -113,9 +113,20 @@ export const BRIDGE = `(function () {
     for (var at = el; at && at.nodeType === 1; at = at.parentElement) layers.push(getComputedStyle(at).backgroundColor);
     one.width = one.height = 1;
     var ink = one.getContext('2d', { willReadFrequently: true });
+    var isLightColor = function (value) {
+      ink.fillStyle = 'rgb(0, 0, 0)'; ink.fillRect(0, 0, 1, 1);
+      ink.fillStyle = value; ink.fillRect(0, 0, 1, 1);
+      var c = ink.getImageData(0, 0, 1, 1).data;
+      return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] > 127;
+    };
+    var darkPage = /dark/.test(getComputedStyle(root).colorScheme)
+      || (document.body && /dark/.test(getComputedStyle(document.body).colorScheme))
+      || /dark/.test(getComputedStyle(el).colorScheme)
+      || isLightColor(getComputedStyle(el).color)
+      || (document.body && isLightColor(getComputedStyle(document.body).color));
     ink.fillStyle = root.dataset.lawhMode === 'light' ? 'rgb(246, 244, 239)' : 'rgb(18, 22, 26)';
     // In a dark app, a page that says nothing about its colors is drawn on white.
-    if (root.dataset.lawhMode !== 'light' && !/dark/.test(getComputedStyle(root).colorScheme)) ink.fillStyle = 'rgb(255, 255, 255)';
+    if (root.dataset.lawhMode !== 'light' && !darkPage) ink.fillStyle = 'rgb(255, 255, 255)';
     ink.fillRect(0, 0, 1, 1);
     for (var i = layers.length - 1; i >= 0; i--) { ink.fillStyle = 'rgba(0, 0, 0, 0)'; ink.fillStyle = layers[i]; ink.fillRect(0, 0, 1, 1); }
     var d = ink.getImageData(0, 0, 1, 1).data;

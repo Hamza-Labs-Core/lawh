@@ -202,6 +202,35 @@ test('a page without colors is shown on the color the app has behind it', async 
   expect(await color(page)).toEqual([246, 244, 239, 255]);
 });
 
+test('the viewer stays dark around a picture and behind pictures on dark-styled pages', async ({ page, member }) => {
+  await open(page, member);
+  await inside(page).locator('#photo').click();
+  await color(page);
+  const box = (await page.locator('.viewer-frame').boundingBox())!;
+  const shot = await page.screenshot({ clip: { x: Math.floor(box.x) + 8, y: Math.floor(box.y) + 8, width: 2, height: 2 } });
+  const probe = await page.context().newPage();
+  const backdrop = await probe.evaluate(async (b64) => {
+    const img = new Image(); img.src = `data:image/png;base64,${b64}`; await img.decode();
+    const canvas = document.createElement('canvas'); canvas.width = img.width; canvas.height = img.height;
+    const pen = canvas.getContext('2d')!; pen.drawImage(img, 0, 0);
+    return Array.from(pen.getImageData(0, 0, 1, 1).data);
+  }, shot.toString('base64'));
+  await probe.close();
+  [11, 14, 17, 255].forEach((expected, i) => expect(Math.abs(backdrop[i]! - expected), `backdrop ${backdrop.join()}`).toBeLessThanOrEqual(4));
+  await page.keyboard.press('Escape');
+  await expect(viewer(page)).toHaveCount(0);
+
+  // Dark gradient + light text without color-scheme on <html> still stays on dark, never white.
+  await open(page, member, 'plain');
+  await expect(inside(page).locator('svg')).toHaveAttribute('tabindex', '0');
+  await inside(page).locator('body').evaluate((body) => {
+    body.style.backgroundImage = 'linear-gradient(#0b0e11, #1a2026)';
+    body.style.color = '#eef2f4';
+  });
+  await inside(page).locator('svg').click();
+  expect(await color(page)).toEqual([18, 22, 26, 255]);
+});
+
 test('a person who looks at many pictures is not asked to stop the page, also when pressing arrows fast', async ({ page, member }) => {
   await open(page, member);
   await inside(page).locator('#photo').click();

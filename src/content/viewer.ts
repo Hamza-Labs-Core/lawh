@@ -3,15 +3,15 @@
  * (security model, section 3). It draws what the app posts to it on a canvas, and tells the app only key names.
  */
 export const VIEWER_HTML = (token: string, app: string): string =>
-  `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Viewer</title></head><body><canvas role="img" tabindex="0"></canvas><script src="/${token}/_lawh/viewer.js" data-app="${app}"></script></body></html>`;
+  `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><title>Viewer</title><style>html,body{height:100%;margin:0;background:#0b0e11;color-scheme:dark;overflow:hidden;overscroll-behavior:none}</style></head><body><canvas role="img" tabindex="0"></canvas><script src="/${token}/_lawh/viewer.js" data-app="${app}"></script></body></html>`;
 
 export const VIEWER = `(function () {
   'use strict';
   var app = document.currentScript.dataset.app, token = location.pathname.split('/')[1], canvas = document.querySelector('canvas'), pen = canvas.getContext('2d');
   var item = null, width = 0, height = 0, scale = 1, x = 0, y = 0, fitScale = 1, background = 'transparent', shown = 0, waiting = false, release = null;
   var drop = function () { if (release) release(); release = null; item = null; };
-  document.documentElement.style.cssText = 'height:100%;background:transparent;overscroll-behavior:none';
-  document.body.style.cssText = 'margin:0;height:100%;overflow:hidden';
+  document.documentElement.style.cssText = 'height:100%;background:#0b0e11;color-scheme:dark;overscroll-behavior:none';
+  document.body.style.cssText = 'margin:0;height:100%;background:#0b0e11;overflow:hidden';
   canvas.style.cssText = 'display:block;width:100%;height:100%;touch-action:none;cursor:grab;outline:none';
   var send = function (type, data) { data.type = 'lawh:' + type; parent.postMessage(data, app); };
   var draw = function () {
