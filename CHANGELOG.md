@@ -2,6 +2,12 @@
 
 All notable changes to Lawh are documented in this file.
 
+## [1.5.1] - 2026-12-02
+
+### Fixed
+- **Dark-theme full-size image viewer background:** Set `color-scheme: dark` and `#0b0e11` directly on `.viewer-frame` and the sandboxed `/_lawh/viewer` document so Safari/WebKit no longer paints the viewer viewport solid white (and other browsers never flash white while loading).
+- **Dark-page image background detection (`backgroundOf`):** Detect `color-scheme: dark` on `body`/elements as well as light foreground text colors (e.g., pages styled with dark CSS gradients or backdrops without `color-scheme: dark` on `<html>`), so transparent images and SVGs stay on Lawh's dark surface instead of falling back to pure white.
+
 ## [1.5.0] - 2026-11-28
 
 ### Added

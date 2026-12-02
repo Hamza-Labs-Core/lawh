@@ -150,6 +150,8 @@ describe('the viewer', () => {
     expect([page.status, page.headers.get('Content-Type')]).toEqual([200, 'text/html; charset=utf-8']);
     expect(page.headers.get('Content-Security-Policy')).toBe("sandbox allow-scripts; default-src 'none'; script-src http://127.0.0.1:8787; style-src 'unsafe-inline'; img-src http://127.0.0.1:8787 blob:; base-uri 'none'; form-action 'none'; frame-ancestors http://localhost:8787; webrtc 'block'");
     const html = await page.text();
+    expect(html).toContain('<meta name="color-scheme" content="dark">');
+    expect(html).toContain('background:#0b0e11');
     expect(html).toContain(`<script src="/${token}/_lawh/viewer.js" data-app="http://localhost:8787"></script>`);
     expect(html).not.toContain('bridge.js');
     const script = await call(`/${token}/_lawh/viewer.js`);
