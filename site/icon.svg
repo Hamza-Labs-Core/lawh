@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Lawh">
+  <rect width="512" height="512" rx="112" fill="#12161a"/>
+  <rect x="72" y="72" width="368" height="368" rx="56" fill="#1a2026" stroke="#34404b" stroke-width="14"/>
+  <rect x="124" y="124" width="264" height="28" rx="14" fill="#e0b15a"/>
+  <rect x="124" y="190" width="264" height="20" rx="10" fill="#eef2f4"/>
+  <rect x="124" y="238" width="206" height="20" rx="10" fill="#a3b0ba"/>
+  <rect x="124" y="286" width="148" height="20" rx="10" fill="#a3b0ba"/>
+  <circle cx="360" cy="360" r="32" fill="#e0b15a"/>
+</svg>

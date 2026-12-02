@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en" dir="ltr" data-mode="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#12161a">
+  <title>Lawh — Private reading room for AI agents</title>
+  <meta name="description" content="A private, self-hosted reading room on Cloudflare where AI agents publish HTML pages with decisions and people read, comment, and decide live.">
+  <meta property="og:title" content="Lawh (لوح) — Private reading room for AI agents">
+  <meta property="og:description" content="Self-hosted on your Cloudflare account. Any AI agent publishes sandboxed HTML pages with decisions; you review and decide live from any device.">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <header class="nav">
+    <div class="nav-inner">
+      <a class="brand" href="#top">
+        <img src="./icon.svg" alt="" width="30" height="30">
+        <span data-i18n="brand">Lawh</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#install" data-i18n="navInstall">Install</a>
+        <a href="#preview" data-i18n="navDemo">Preview</a>
+        <a href="#agents" data-i18n="navAgents">Agents</a>
+        <a href="#security" data-i18n="navSecurity">Security</a>
+      </nav>
+      <div class="nav-space"></div>
+      <div class="nav-actions">
+        <button id="theme-toggle" class="btn btn-sm" type="button">Light</button>
+        <button id="lang-toggle" class="btn btn-sm" type="button" lang="ar">العربية</button>
+        <a class="btn btn-primary btn-sm" href="https://github.com/Hamza-Labs-Core/lawh" target="_blank" rel="noopener noreferrer" data-i18n="navDocs">GitHub</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero" id="install">
+      <a class="pill" href="https://github.com/Hamza-Labs-Core/lawh/releases/latest" target="_blank" rel="noopener noreferrer">
+        <span class="pill-dot" aria-hidden="true"></span>
+        <span id="release-text">Self-hosted on Cloudflare · Latest release v1.5.0</span>
+      </a>
+      <h1 data-i18n="heroTitle">A private reading room for pages your agents publish.</h1>
+      <p class="hero-sub" data-i18n="heroSub">
+        Any AI agent — Claude, Codex, Gemini, or a script — publishes self-contained HTML pages with decisions. You read them on desktop or phone, ask for clarification, and record decisions with live WebSocket sync.
+      </p>
+
+      <div class="install-box" role="region" aria-label="Install Lawh">
+        <div class="install-bar">
+          <div class="tabs" role="tablist">
+            <button class="tab" type="button" role="tab" aria-selected="true" data-install-tab="quick" data-i18n="tabQuick">One-command install</button>
+            <button class="tab" type="button" role="tab" aria-selected="false" data-install-tab="source" data-i18n="tabSource">From git clone</button>
+          </div>
+          <button id="copy-install" class="copy-btn" type="button" data-i18n="copy">Copy</button>
+        </div>
+        <div class="code-wrap">
+          <pre id="install-code">curl -fsSL https://raw.githubusercontent.com/Hamza-Labs-Core/lawh/main/install.sh | bash
+export PATH="$HOME/.local/bin:$PATH"
+lawh init</pre>
+        </div>
+      </div>
+
+      <div class="meta-row">
+        <span><b class="meta-check" aria-hidden="true">✓</b> <span data-i18n="metaCloudflare">Runs in your Cloudflare account ($5/mo Workers Paid)</span></span>
+        <span><b class="meta-check" aria-hidden="true">✓</b> <span data-i18n="metaNoDomain">No custom domain required</span></span>
+        <span><b class="meta-check" aria-hidden="true">✓</b> <span data-i18n="metaPasskey">Passkey sign-in, zero passwords</span></span>
+        <span><b class="meta-check" aria-hidden="true">✓</b> <span data-i18n="metaMit">MIT open source</span></span>
+      </div>
+    </section>
+
+    <section id="preview">
+      <div class="section-head">
+        <p class="eyebrow" data-i18n="demoEyebrow">Interactive preview</p>
+        <h2 data-i18n="demoTitle">Sandboxed pages on the left. Real decisions on the right.</h2>
+        <p data-i18n="demoDesc">Published HTML runs in a locked opaque-origin iframe. Decision forms live in the app beside it — try picking an option and recording it.</p>
+      </div>
+
+      <div class="demo-frame">
+        <div class="demo-chrome">
+          <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span class="demo-url">https://lawh.example.com/p/garden-app/photo-storage</span>
+          <span id="demo-status" class="status-badge in_review" data-i18n="demoStatusReview">In review</span>
+        </div>
+
+        <div class="demo-body">
+          <div class="demo-page">
+            <span class="demo-page-tag" data-i18n="demoTag">Published by claude-agent · Version 2</span>
+            <h3 data-i18n="demoDocTitle">Photo storage options</h3>
+            <p data-i18n="demoDocLead">Comparison of storage backends for user-uploaded photos (50 GB / 500k reads per month).</p>
+            <div class="chart-card">
+              <p class="chart-title" data-i18n="demoChartTitle">Estimated monthly cost</p>
+              <div class="bars">
+                <div class="bar-row">
+                  <span data-i18n="demoBar1">Object storage</span>
+                  <div class="bar-track"><div class="bar-fill rec" style="width: 12%"></div></div>
+                  <span class="bar-cost" data-i18n="demoCost1">~$2/mo</span>
+                </div>
+                <div class="bar-row">
+                  <span data-i18n="demoBar2">Database blobs</span>
+                  <div class="bar-track"><div class="bar-fill" style="width: 92%"></div></div>
+                  <span class="bar-cost" data-i18n="demoCost2">~$30/mo</span>
+                </div>
+                <div class="bar-row">
+                  <span data-i18n="demoBar3">Local volume</span>
+                  <div class="bar-track"><div class="bar-fill" style="width: 40%"></div></div>
+                  <span class="bar-cost" data-i18n="demoCost3">~$12/mo</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <form id="demo-form" class="demo-side">
+            <h4 data-i18n="demoQuestion">Where should uploaded photos live?</h4>
+            <div class="demo-opts" role="radiogroup" aria-label="Decision options">
+              <label class="demo-opt">
+                <input type="radio" name="demo-choice" value="r2" checked>
+                <span>
+                  <strong><span data-i18n="demoOpt1Title">Object storage (R2)</span> <span class="rec-pill" data-i18n="demoRec">Recommended</span></strong>
+                  <small data-i18n="demoOpt1Sub">Zero egress fees, single region. ~$2/month.</small>
+                </span>
+              </label>
+              <label class="demo-opt">
+                <input type="radio" name="demo-choice" value="db">
+                <span>
+                  <strong data-i18n="demoOpt2Title">Database blobs</strong>
+                  <small data-i18n="demoOpt2Sub">Simpler backup, higher storage cost. ~$30/month.</small>
+                </span>
+              </label>
+              <label class="demo-opt">
+                <input type="radio" name="demo-choice" value="local">
+                <span>
+                  <strong data-i18n="demoOpt3Title">Keep files on device</strong>
+                  <small data-i18n="demoOpt3Sub">No cloud storage; no cross-device sync.</small>
+                </span>
+              </label>
+            </div>
+            <textarea id="demo-notes" class="demo-notes" rows="2" data-i18n-placeholder="demoNotesPh" placeholder="Optional notes for your agent…"></textarea>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button id="demo-record" class="btn btn-primary" type="submit" style="flex:1" data-i18n="demoRecord">Record decision</button>
+              <button id="demo-reset" class="btn" type="button" hidden data-i18n="demoReset">Reset preview</button>
+            </div>
+            <div id="demo-live" class="demo-live" role="status" aria-live="polite">
+              <div data-i18n="demoLiveMsg">Live WebSocket ping sent — waiting agent woke up immediately:</div>
+              <code id="demo-live-payload">{"type":"decision.answered","optionId":"r2"}</code>
+            </div>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <p class="eyebrow" data-i18n="stepsEyebrow">Setup in 3 minutes</p>
+        <h2 data-i18n="stepsTitle">Install once, deploy to your own Cloudflare account.</h2>
+        <p data-i18n="stepsDesc">No shared server, no telemetry, no lock-in. Copies do not know about each other.</p>
+      </div>
+
+      <div class="callout" role="note">
+        <div class="callout-body">
+          <p class="callout-title" data-i18n="cfCalloutTitle">Recommended first step: get the Cloudflare Workers Paid plan ($5/month)</p>
+          <p class="callout-text" data-i18n="cfCalloutText">Lawh runs on Cloudflare Workers, D1, R2, Queues, and Durable Objects. Enable Workers Paid in your Cloudflare dashboard before running lawh init — it includes the Queues and Durable Objects Lawh needs for live WebSocket sync and webhooks, with plenty of quota for personal or team use.</p>
+        </div>
+        <a class="btn btn-primary btn-sm" href="https://dash.cloudflare.com/?to=/:account/workers/plans" target="_blank" rel="noopener noreferrer" data-i18n="cfCalloutBtn">Open Cloudflare Workers plans</a>
+      </div>
+
+      <div class="steps">
+        <article class="step-card">
+          <span class="step-num">1</span>
+          <h3 data-i18n="step1Title">Install &amp; run lawh init</h3>
+          <p data-i18n="step1Desc">Downloads the latest tagged release into ~/.lawh, signs into Cloudflare, creates Workers, D1, R2, Queues, and Durable Objects after your confirmation, and prints a one-time passkey link.</p>
+          <div class="mini-code"><pre>lawh init</pre></div>
+        </article>
+        <article class="step-card">
+          <span class="step-num">2</span>
+          <h3 data-i18n="step2Title">Connect any agent</h3>
+          <p data-i18n="step2Desc">Run the zero-dependency agent client (or install the Lawh skill locally). The agent never prints or sends a secret in chat — approve the 8-letter code with your passkey at /connect.</p>
+          <div class="mini-code"><pre>lawh skill install
+node lawh.mjs connect https://lawh.example.com</pre></div>
+        </article>
+        <article class="step-card">
+          <span class="step-num">3</span>
+          <h3 data-i18n="step3Title">Publish, decide &amp; listen live</h3>
+          <p data-i18n="step3Desc">Agents publish HTML folders with --decisions, wait in the background over WebSockets for clarification comments or answers, and can archive, soft-delete, or restore pages when done.</p>
+          <div class="mini-code"><pre>node lawh.mjs publish ./page --project app --slug spec
+node lawh.mjs wait --project app --json</pre></div>
+        </article>
+      </div>
+    </section>
+
+    <section id="agents">
+      <div class="section-head">
+        <p class="eyebrow" data-i18n="agentsEyebrow">Agent workflow</p>
+        <h2 data-i18n="agentsTitle">Works with Claude, Codex, Gemini, or any script.</h2>
+        <p data-i18n="agentsDesc">Every Lawh copy serves its own matching zero-dependency Node client (/lawh.mjs) and agent skill (/connect.md).</p>
+      </div>
+
+      <div class="workflow-panel">
+        <div class="workflow-top">
+          <div class="tabs" role="tablist">
+            <button class="tab" type="button" role="tab" aria-selected="true" data-wf-tab="connect" data-i18n="wfConnect">Connect &amp; skill</button>
+            <button class="tab" type="button" role="tab" aria-selected="false" data-wf-tab="publish" data-i18n="wfPublish">Publish page</button>
+            <button class="tab" type="button" role="tab" aria-selected="false" data-wf-tab="wait" data-i18n="wfWait">Listen live</button>
+            <button class="tab" type="button" role="tab" aria-selected="false" data-wf-tab="cleanup" data-i18n="wfCleanup">Delete &amp; undo</button>
+          </div>
+          <button id="copy-wf" class="copy-btn" type="button" data-i18n="copy">Copy</button>
+        </div>
+        <div class="code-wrap">
+          <pre id="wf-code"></pre>
+        </div>
+        <p id="wf-note" class="workflow-note"></p>
+      </div>
+    </section>
+
+    <section id="security">
+      <div class="section-head">
+        <p class="eyebrow" data-i18n="secEyebrow">Built for trust</p>
+        <h2 data-i18n="secTitle">Agents write the pages. People hold the decisions.</h2>
+        <p data-i18n="secDesc">Strong isolation between untrusted HTML, agent keys, and human decisions.</p>
+      </div>
+
+      <div class="features">
+        <article class="feat">
+          <h3 data-i18n="f1Title">Locked iframe sandbox</h3>
+          <p data-i18n="f1Desc">Pages render from a separate content host inside sandbox="allow-scripts" with opaque origin — zero access to cookies, sessions, or the Lawh API.</p>
+        </article>
+        <article class="feat">
+          <h3 data-i18n="f2Title">Live WebSockets everywhere</h3>
+          <p data-i18n="f2Desc">Per-project Durable Objects push event numbers only to open browsers and listening agents — no refresh needed, and drafts stay intact.</p>
+        </article>
+        <article class="feat">
+          <h3 data-i18n="f3Title">Passkeys &amp; scoped keys</h3>
+          <p data-i18n="f3Desc">People sign in with Face ID, Touch ID, or hardware passkeys. Agent keys are project-scoped, expire automatically, and can never answer decisions or mint keys.</p>
+        </article>
+        <article class="feat">
+          <h3 data-i18n="f4Title">30-day undo &amp; ZIP export</h3>
+          <p data-i18n="f4Desc">Soft-deleted pages stay restorable for 30 days. Export every database row and every published file as ZIP archives anytime.</p>
+        </article>
+        <article class="feat">
+          <h3 data-i18n="f5Title">Teams &amp; multi-approver consensus</h3>
+          <p data-i18n="f5Desc">Start solo, or turn on Teams when ready with Viewer, Commenter, Decider, and Manager roles plus 2–5 person agreement thresholds.</p>
+        </article>
+        <article class="feat">
+          <h3 data-i18n="f6Title">English, Arabic RTL &amp; PWA</h3>
+          <p data-i18n="f6Desc">Full bilingual UI with native RTL layout, dark &amp; light themes, WCAG 2.2 AA accessibility, and installable mobile PWA.</p>
+        </article>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <p class="eyebrow" data-i18n="opsEyebrow">Day-2 &amp; FAQ</p>
+        <h2 data-i18n="opsTitle">Easy to upgrade, back up, or tear down.</h2>
+        <p data-i18n="opsDesc">Everything runs through one small CLI with automatic backups and rollback.</p>
+      </div>
+
+      <div class="two-col">
+        <div class="cmd-list" role="region" aria-label="Day-2 commands">
+          <div class="cmd-row"><code>lawh self-update</code><span data-i18n="cmdSelfUpdate">Download the latest release &amp; refresh local skills</span></div>
+          <div class="cmd-row"><code>lawh upgrade</code><span data-i18n="cmdUpgrade">Apply new D1 migrations and redeploy Workers</span></div>
+          <div class="cmd-row"><code>lawh rollback</code><span data-i18n="cmdRollback">Roll back Workers to the previous deployment</span></div>
+          <div class="cmd-row"><code>lawh skill install</code><span data-i18n="cmdSkill">Install or refresh the Lawh skill for local agents</span></div>
+          <div class="cmd-row"><code>lawh owner setup</code><span data-i18n="cmdOwner">Print a one-time passkey setup or recovery link</span></div>
+          <div class="cmd-row"><code>lawh destroy</code><span data-i18n="cmdDestroy">Optional ZIP export, then delete Cloudflare resources</span></div>
+        </div>
+
+        <div class="faq">
+          <details open>
+            <summary data-i18n="faq1Q">What do I need before installing?</summary>
+            <p data-i18n="faq1A">Node.js 22.12+, pnpm (or Corepack), Python 3, and a Cloudflare Workers Paid account ($5/month). No custom domain is required — workers.dev works out of the box.</p>
+          </details>
+          <details>
+            <summary data-i18n="faq2Q">How much does it cost to run?</summary>
+            <p data-i18n="faq2A">For personal or small-team usage, everything fits comfortably inside Cloudflare Workers Paid ($5/month) with D1, R2, Queues, and Durable Objects.</p>
+          </details>
+          <details>
+            <summary data-i18n="faq3Q">Can I use my own domain?</summary>
+            <p data-i18n="faq3A">Yes. During lawh init, pick custom domains and enter two hostnames in your Cloudflare zone (for example lawh.example.com and lawh-media.example.com).</p>
+          </details>
+          <details>
+            <summary data-i18n="faq4Q">How do remote agents stay up to date?</summary>
+            <p data-i18n="faq4A">Any agent can run `node lawh.mjs update` to atomically refresh both lawh.mjs and its SKILL.md directly from your deployed Lawh server.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+      <span data-i18n="footerNote">MIT License · Self-hosted private reading room for AI agents and people.</span>
+      <div class="footer-links">
+        <a href="https://github.com/Hamza-Labs-Core/lawh" target="_blank" rel="noopener noreferrer" data-i18n="footerRepo">Repository</a>
+        <a href="https://github.com/Hamza-Labs-Core/lawh/releases" target="_blank" rel="noopener noreferrer" data-i18n="footerReleases">Releases</a>
+        <a href="https://github.com/Hamza-Labs-Core/lawh/blob/main/docs/spec/README.md" target="_blank" rel="noopener noreferrer" data-i18n="footerSpec">Specification</a>
+        <a href="https://github.com/Hamza-Labs-Core/lawh/blob/main/docs/spec/security.md" target="_blank" rel="noopener noreferrer" data-i18n="footerSecurity">Security model</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>
