@@ -68,8 +68,10 @@ test('decisions and options link to bookmarks in the page, both beside the page 
   const first = card(page, 'Where should photos be stored?');
   const second = card(page, 'Keep this heading?');
 
-  // Decision bookmark resolves to the heading title, and key-matched decision auto-links too.
-  await expect(first.getByRole('button', { name: /Jump to: Built in/ })).toBeVisible();
+  // Decision bookmark resolves to the heading title, stays on one inline flow, and key-matched decision auto-links too.
+  const firstBookmark = first.getByRole('button', { name: /Jump to: Built in/ });
+  await expect(firstBookmark).toBeVisible();
+  expect(await firstBookmark.evaluate((el) => el.children.length === 2 && el.children[1]!.textContent === 'Jump to: Built in')).toBe(true);
   await expect(first.getByRole('button', { name: /Jump to: Own id/ })).toBeVisible();
   await expect(second.getByRole('button', { name: /Jump to: Own id/ })).toBeVisible();
 

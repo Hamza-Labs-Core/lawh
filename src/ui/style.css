@@ -104,7 +104,7 @@ dialog.viewer[open]{display:flex;flex-direction:column}
 .decision+.decision{border-top:1px solid var(--line);margin-top:20px;padding-top:20px}
 .decision p{margin:6px 0}
 .bookmark-row{margin:2px 0 6px}
-.bookmark{display:inline-flex;align-items:center;gap:6px;min-height:44px;min-width:44px;padding:0;color:var(--ac);font-size:15px;font-weight:600;text-align:start;text-decoration:underline;text-underline-offset:3px}
+.bookmark{display:inline-flex;align-items:baseline;gap:6px;min-height:44px;min-width:44px;padding:10px 0;color:var(--ac);font-size:15px;font-weight:600;text-align:start;text-decoration:underline;text-underline-offset:3px}
 .lines{white-space:pre-line}
 .opts{border:0;margin:10px 0 0;padding:0;min-width:0;display:grid;gap:8px}
 .opt-wrap{display:grid;gap:2px}

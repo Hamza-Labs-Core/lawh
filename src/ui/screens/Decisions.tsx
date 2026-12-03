@@ -99,7 +99,7 @@ export function DecisionCard({ decision, answerers, me, level, outline, onGoTo, 
   const pageBase = `/p/${decision.project}/${decision.page.slug}`;
   const bookmarkLink = (targetId: string, title: string, extraClass = '') => {
     const cls = extraClass ? `text bookmark ${extraClass}` : 'text bookmark';
-    const content = <><span aria-hidden="true">§</span> <Fill text="jumpToSection" title={title} /></>;
+    const content = <><span aria-hidden="true">§</span><span><Fill text="jumpToSection" title={title} /></span></>;
     return onGoTo
       ? <button type="button" class={cls} onClick={() => onGoTo(targetId)}>{content}</button>
       : <Link class={cls} to={`${pageBase}#${encodeURIComponent(targetId)}`}>{content}</Link>;

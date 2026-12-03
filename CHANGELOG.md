@@ -2,6 +2,11 @@
 
 All notable changes to Lawh are documented in this file.
 
+## [1.6.1] - 2026-12-03
+
+### Fixed
+- **Decision bookmark link inline layout:** Wrapped `<Fill text="jumpToSection" />` inside a single `<span>` and aligned `.bookmark` to `baseline` so `"Jump to: <section title>"` flows naturally as one inline sentence instead of splitting `"Jump to:"` and the section title into separate flex columns.
+
 ## [1.6.0] - 2026-12-03
 
 ### Added
