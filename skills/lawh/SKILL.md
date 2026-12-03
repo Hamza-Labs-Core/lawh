@@ -76,22 +76,23 @@ Published pages run inside a strict opaque-origin sandbox (`<iframe sandbox="all
 2. **Respect limits.** At most 500 files and 100 MB per version, 25 MB per file. Paths must be relative, NFC UTF-8, without `..` or `_lawh/`.
 3. **Handle opaque-origin storage.** `localStorage` and `sessionStorage` throw `SecurityError` in an opaque origin; wrap any storage access in `try { ... } catch {}`.
 4. **Support dark and light themes.** Lawh posts `{ type: 'lawh:theme', mode: 'dark' | 'light' }` to the iframe and sets `data-lawh-mode` on `<html>`; use CSS custom properties and `color-scheme: dark light` so your page matches cleanly in both modes.
-5. **Give section headings stable `id` attributes.** Lawh's bridge extracts `h1`–`h4` headings with `id`s so people can anchor comments to specific sections across versions (`<h2 id="cost-breakdown">Cost breakdown</h2>`).
-6. **Declare clear decisions.** Pass `--decisions decisions.json` containing an array of decisions:
+5. **Give section headings stable `id` attributes.** Lawh's bridge extracts `h1`–`h4` headings with `id`s so people can anchor comments and jump directly from decisions to specific sections across versions (`<h2 id="cost-breakdown">Cost breakdown</h2>`).
+6. **Declare clear decisions (with page bookmarks).** Pass `--decisions decisions.json` containing an array of decisions:
    ```json
    [
      {
        "key": "storage",
+       "section": "cost-breakdown",
        "question": "Where should uploaded photos live?",
        "context": "Compare monthly cost and operational complexity.",
        "options": [
-         { "id": "r2", "label": "Object storage", "detail": "Zero egress fees.", "cost": "~$2/month" },
-         { "id": "db", "label": "Database blobs", "cost": "~$30/month" }
+         { "id": "r2", "label": "Object storage", "detail": "Zero egress fees.", "cost": "~$2/month", "section": "option-r2" },
+         { "id": "db", "label": "Database blobs", "cost": "~$30/month", "section": "option-db" }
        ]
      }
    ]
    ```
-   Put the recommended option first. Keep `key` stable across versions; changing wording or options after an answer marks the decision `stale` and asks people again while preserving history.
+   Put the recommended option first. Set optional `"section"` on a decision (or on individual options) to an HTML element `id` in your page so Lawh renders jump-to-bookmark links both beside the page and in the Decisions inbox (headings whose `id` matches a decision's `key` also auto-link). Keep `key` stable across versions; changing wording or options after an answer marks the decision `stale` and asks people again while preserving history (updating a decision's `section` bookmark alone does not mark it `stale`).
 7. **Full-size pictures & charts.** Standard `<img>`, inline `<svg>`, and `<canvas>` elements (at least 64×64 px, not inside links/buttons) open automatically in Lawh's full-size zoomable viewer when clicked.
 8. **Use `status: "in_review"`** when a page is ready for people's decisions, and leave `status: "draft"` while iterating.
 

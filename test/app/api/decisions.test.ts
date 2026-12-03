@@ -29,11 +29,30 @@ describe('what a page declares', () => {
     const pageId = await declare([ask('storage', { context: 'Photos only.' }), ask('second')]);
     const [first] = await list(`?page=${pageId}&status=open&limit=2`).then((items) => items.filter((d) => d.key === 'storage'));
     expect(first).toEqual({
-      id: expect.stringMatching(/^dec_/), pageId, project: 'one', key: 'storage', revision: 1, status: 'open', question: 'storage?', context: 'Photos only.', options: OPTIONS,
+      id: expect.stringMatching(/^dec_/), pageId, project: 'one', key: 'storage', section: null, revision: 1, status: 'open', question: 'storage?', context: 'Photos only.', options: OPTIONS,
       answer: null, answersNeeded: 1, agreement: [],
     });
     expect(await one('SELECT version_n, (SELECT n FROM page_versions v WHERE v.id = version_id) n FROM decision_revisions')).toEqual({ version_n: 1, n: 1 });
     expect((await env.DB.prepare('SELECT key FROM decisions ORDER BY position').all()).results).toEqual([{ key: 'storage' }, { key: 'second' }]);
+  });
+
+  it('accepts optional section bookmarks on decisions and options, strips #, validates, and updates without marking answered decisions stale', async () => {
+    const opts = [{ id: 'a', label: 'Object storage', section: '#opt-r2' }, { id: 'b', label: 'Database', section: 'opt-db' }];
+    const pageId = await declare([ask('storage', { section: '#cost-breakdown', options: opts })]);
+    const [first] = await list(`?page=${pageId}`);
+    expect(first).toMatchObject({ key: 'storage', section: 'cost-breakdown', status: 'open', revision: 1, options: [{ id: 'a', label: 'Object storage', section: 'opt-r2' }, { id: 'b', label: 'Database', section: 'opt-db' }] });
+    await answer('storage', 'a');
+    // Moving or clearing a decision's section bookmark keeps an answered decision answered (same revision, not stale).
+    await declare([ask('storage', { section: 'pricing-table', options: opts })]);
+    expect((await list(`?page=${pageId}`))[0]).toMatchObject({ key: 'storage', section: 'pricing-table', status: 'answered', revision: 1 });
+    await declare([ask('storage', { section: '', options: opts })]);
+    expect((await list(`?page=${pageId}`))[0]).toMatchObject({ key: 'storage', section: null, status: 'answered', revision: 1 });
+    expect(await events('decision.stale')).toEqual([]);
+    // Rejects whitespace, bare '#', or overly long section ids.
+    for (const bad of ['#', 'has space', 'x'.repeat(201), 42]) {
+      expect(await code(await start(token, await manifest({ 'index.html': 'v' }, { baseVersion: version, page: {}, decisions: [ask('bad', { section: bad })] }))), String(bad)).toEqual([422, 'invalid']);
+      expect(await code(await start(token, await manifest({ 'index.html': 'v' }, { baseVersion: version, page: {}, decisions: [ask('bad', { options: [{ id: 'a', label: 'A', section: bad }, { id: 'b', label: 'B' }] })] }))), `opt:${String(bad)}`).toEqual([422, 'invalid']);
+    }
   });
 
   it('the same wording changes nothing but the order', async () => {

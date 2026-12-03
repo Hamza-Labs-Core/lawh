@@ -2,6 +2,11 @@
 
 All notable changes to Lawh are documented in this file.
 
+## [1.6.0] - 2026-12-03
+
+### Added
+- **Decision & option links to page bookmarks:** Added optional `section` bookmark IDs on decisions (`decisions.section_id` via migration `0005_decision_section.sql`) and on individual options. Decisions and options now display jump-to-section links inside the page reader (scrolling to and briefly highlighting the target element, opening parent `<details>` if needed) and in the **Decisions** inbox (linking directly to `/p/{project}/{slug}#{section}` so opening the page scrolls straight to the bookmark). Decisions without an explicit `section` also auto-link when a page heading's `id` matches the decision `key`. Updating a decision's `section` bookmark alone preserves answered status without marking it `stale`.
+
 ## [1.5.1] - 2026-12-02
 
 ### Fixed

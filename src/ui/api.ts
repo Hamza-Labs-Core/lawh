@@ -46,8 +46,8 @@ export interface Listed<T> { items: T[]; next: string | null }
 
 export interface Answer { seq: number; revision: number; question: string; optionId: string | null; optionLabel: string | null; notes: string; answeredAt: number; answeredBy: { id: string; name: string | null }; needed: number; decides: boolean }
 export interface Decision {
-  id: string; project: string; projectName: { en: string; ar: string }; page: { slug: string; title: string; lang: 'en' | 'ar'; status: Status }; revision: number; status: 'open' | 'answered' | 'stale' | 'withdrawn';
-  question: string; context: string; options: { id: string; label: string; detail?: string; cost?: string }[]; answer: Answer | null; answersNeeded: number; agreement: Answer[]; answerSeq: number; mayAnswer: boolean; history?: Answer[];
+  id: string; project: string; projectName: { en: string; ar: string }; page: { slug: string; title: string; lang: 'en' | 'ar'; status: Status }; key: string; section: string | null; revision: number; status: 'open' | 'answered' | 'stale' | 'withdrawn';
+  question: string; context: string; options: { id: string; label: string; detail?: string; cost?: string; section?: string }[]; answer: Answer | null; answersNeeded: number; agreement: Answer[]; answerSeq: number; mayAnswer: boolean; history?: Answer[];
   /** On the list of open ones: how many people can answer, when more than one must agree. */
   answerers?: number | null;
 }

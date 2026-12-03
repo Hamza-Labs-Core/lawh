@@ -10,14 +10,18 @@ import { StatusMark } from './Library';
 import { taken, Viewer } from './Viewer';
 
 const CALM = { closedAt: 0, again: 0 };
+const decodeHash = (hash: string): string | null => {
+  if (hash.length <= 1) return null;
+  try { return decodeURIComponent(hash.slice(1)); } catch { return hash.slice(1); }
+};
 
 /** One version of a page, in its sandboxed frame, with the app's own bar around it. */
-export function PageView({ project, slug, search, me }: { project: string; slug: string; search: string; me: Me }) {
+export function PageView({ project, slug, search, hash = '', me }: { project: string; slug: string; search: string; hash?: string; me: Me }) {
   const t = useText(), { lang, mode } = useSettings(), asked = new URLSearchParams(search).get('v'), path = `/projects/${project}/pages/${slug}`;
   const [page, setPage] = useState<Reading | 'gone' | 'offline' | 'wait' | 'failed' | null>(null), [tries, setTries] = useState(0), [slow, setSlow] = useState(false), [versions, setVersions] = useState<HTMLElement | null>(null), [link, setLink] = useState<string | null>(null), [media, setMedia] = useState<Media | null>(null);
   const [asks, setAsks] = useState<{ items: Decision[]; answerers: number | null } | null>(null), [asksProblem, setAsksProblem] = useState<'offline' | 'wait' | 'failed' | null>(null), [asksTries, setAsksTries] = useState(0), [sheet, setSheet] = useState<HTMLElement | null>(null), wide = useWide();
   const [threads, setThreads] = useState<Threads | null>(null), [outline, setOutline] = useState<Section[] | null>(null), outlined = useRef(0), [tab, setTab] = useState<'decisions' | 'comments' | null>(null), [managing, setManaging] = useState<HTMLElement | null>(null);
-  const frame = useRef<HTMLIFrameElement>(null), ready = useRef(false), theme = useRef({ mode, lang });
+  const frame = useRef<HTMLIFrameElement>(null), ready = useRef(false), pendingTarget = useRef<string | null>(decodeHash(hash)), theme = useRef({ mode, lang });
   theme.current = { mode, lang };
   const pageRef = useRef(page), asksRef = useRef(asks), loadedMoreThreads = useRef(false), liveStop = useRef<AbortController | null>(null);
   pageRef.current = page;
@@ -73,7 +77,7 @@ export function PageView({ project, slug, search, me }: { project: string; slug:
 
   useEffect(() => {
     const stop = new AbortController();
-    setPage(null); setSlow(false); setVersions(null); setManaging(null); setLink(null); showMedia(null); wanted.current = null; clearTimeout(refocus.current); clearTimeout(outlined.current); outlined.current = 0; setOutline(null); ready.current = false; opening.current = { ...CALM }; setBlocked(false); setPushy(false);
+    setPage(null); setSlow(false); setVersions(null); setManaging(null); setLink(null); showMedia(null); wanted.current = null; clearTimeout(refocus.current); clearTimeout(outlined.current); outlined.current = 0; setOutline(null); ready.current = false; pendingTarget.current = decodeHash(hash); opening.current = { ...CALM }; setBlocked(false); setPushy(false);
     // The theme and language are in the address only for the first paint; changes are sent to the page.
     call<Reading>('GET', `${path}?${new URLSearchParams({ mode, lang, ...(asked && { v: asked }) })}`, undefined, stop.signal)
       .then(setPage, (error: unknown) => { if (!stop.signal.aborted) setPage(error instanceof CallError && error.status === 404 ? 'gone' : problemOf(error)); });
@@ -159,6 +163,11 @@ export function PageView({ project, slug, search, me }: { project: string; slug:
       // The bridge listens now: what changed while the page loaded is sent again.
       if (message?.type === 'outline') {
         ready.current = true; setSlow(false); sendTheme();
+        if (pendingTarget.current) {
+          const target = pendingTarget.current;
+          pendingTarget.current = null;
+          frame.current?.contentWindow?.postMessage({ type: 'lawh:go-to', id: target }, '*');
+        }
         // A page can send it without end: the newest is taken, a few times a second at most.
         latest = message.items;
         if (!outlined.current) outlined.current = setTimeout(() => { outlined.current = 0; setOutline(latest); }, 200) as unknown as number;
@@ -198,6 +207,12 @@ export function PageView({ project, slug, search, me }: { project: string; slug:
   }, [open]);
 
   useEffect(() => { sendTheme(); }, [mode, lang]);
+  useEffect(() => {
+    const target = decodeHash(hash);
+    if (!target) return;
+    if (ready.current) frame.current?.contentWindow?.postMessage({ type: 'lawh:go-to', id: target }, '*');
+    else pendingTarget.current = target;
+  }, [hash]);
 
   if (page === null) return <p class="muted" role="status">{t('loading')}</p>;
   if (page === 'gone') return <section class="card narrow"><Heading>{t('app')}</Heading><p role="status">{t('pageGone')}</p><Link class="plain as-button" to="/">{t('pages')}</Link></section>;
@@ -215,7 +230,7 @@ export function PageView({ project, slug, search, me }: { project: string; slug:
           <button class="chip" aria-pressed={now === 'comments'} onClick={() => setTab('comments')}><Fill text="commentsN" n={count} /></button>
         </div>
       )}
-      {now === 'decisions' && some && <DecisionList items={questions} answerers={asks?.answerers ?? null} me={me} onChange={answeredOne} />}
+      {now === 'decisions' && some && <DecisionList items={questions} answerers={asks?.answerers ?? null} me={me} outline={outline} onGoTo={goTo} onChange={answeredOne} />}
       {now === 'comments' && threads !== null && <CommentList threads={threads} outline={outline} versionN={page.version.n} path={path} me={me} onAdd={addThread} onMore={moreThreads} onGoTo={goTo} change={changeThread} remove={removeThread} />}
     </>
   );

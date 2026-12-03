@@ -45,6 +45,57 @@ test('beside the page: nothing is chosen in advance, the first option is recomme
   await expect(first.locator('.given')).toContainText('You');
 });
 
+test('decisions and options link to bookmarks in the page, both beside the page and from the decisions inbox', async ({ page, member, ask }) => {
+  await wide(page);
+  const asked = await ask([
+    {
+      key: 'storage',
+      section: 'constructor',
+      question: 'Where should photos be stored?',
+      options: [
+        { id: 'a', label: 'Object storage', section: 'own' },
+        { id: 'b', label: 'Database blobs' },
+      ],
+    },
+    {
+      key: 'own',
+      question: 'Keep this heading?',
+    },
+  ], { like: 'good' });
+  await open(page, member, asked.path);
+  const frame = page.frameLocator('.page-frame');
+  await expect(frame.locator('#constructor')).toBeVisible();
+  const first = card(page, 'Where should photos be stored?');
+  const second = card(page, 'Keep this heading?');
+
+  // Decision bookmark resolves to the heading title, and key-matched decision auto-links too.
+  await expect(first.getByRole('button', { name: /Jump to: Built in/ })).toBeVisible();
+  await expect(first.getByRole('button', { name: /Jump to: Own id/ })).toBeVisible();
+  await expect(second.getByRole('button', { name: /Jump to: Own id/ })).toBeVisible();
+
+  // Scroll away, then click the decision's bookmark button to jump and highlight it.
+  await frame.locator('body').evaluate(() => scrollTo(0, 2500));
+  await first.getByRole('button', { name: /Jump to: Built in/ }).click();
+  await expect.poll(() => frame.locator('#constructor').evaluate((h) => { const top = h.getBoundingClientRect().top; return top >= -1 && top < innerHeight; })).toBe(true);
+  await expect(frame.locator('#constructor')).toHaveAttribute('data-lawh-target', '');
+
+  // Option bookmark jumps without toggling the radio input.
+  await frame.locator('body').evaluate(() => scrollTo(0, 2500));
+  await first.getByRole('button', { name: /Jump to: Own id/ }).click();
+  await expect.poll(() => frame.locator('#own').evaluate((h) => { const top = h.getBoundingClientRect().top; return top >= -1 && top < innerHeight; })).toBe(true);
+  await expect(first.getByRole('radio', { checked: true })).toHaveCount(0);
+
+  // From the Decisions inbox, the bookmark link opens the page with #bookmark and scrolls straight there.
+  await page.goto(`${APP}/decisions`);
+  const inboxCard = card(page, 'Where should photos be stored?');
+  await inboxCard.getByRole('link', { name: /Jump to: #constructor/ }).click();
+  await expect(page).toHaveURL(new RegExp(`${asked.path}#constructor$`));
+  await expect(frame.locator('#constructor')).toHaveAttribute('data-lawh-target', '');
+  await expect.poll(() => frame.locator('#constructor').evaluate((h) => { const top = h.getBoundingClientRect().top; return top >= -1 && top < innerHeight; })).toBe(true);
+
+  expect((await new AxeBuilder({ page }).exclude('iframe').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()).violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join(' ')}`)).toEqual([]);
+});
+
 test('notes alone answer, and an answer can be changed with its history kept', async ({ page, member, ask }) => {
   await wide(page);
   const asked = await ask([{ question: 'Which?' }]);

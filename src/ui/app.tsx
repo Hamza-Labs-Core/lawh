@@ -44,7 +44,7 @@ export function Link({ to, class: className, children, current, onGo }: { to: st
   return <a href={to} class={className} aria-current={current ? 'page' : undefined} onClick={(event) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    if (onGo) onGo(); else if (to === location.pathname + location.search) dispatchEvent(new Event('lawh:refresh')); else go(to);
+    if (onGo) onGo(); else if (to === location.pathname + location.search + location.hash) dispatchEvent(new Event('lawh:refresh')); else go(to);
   }}>{children}</a>;
 }
 
