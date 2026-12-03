@@ -137,6 +137,7 @@ const TEXT = {
   resolvedN: ['Resolved: {n}', 'نقاشات منتهية: {n}'],
   section: ['Section', 'القسم'],
   inSection: ['Section: {title}', 'القسم: {title}'],
+  jumpToSection: ['Jump to: {title}', 'الانتقال إلى: {title}'],
   wholePage: ['Whole page', 'الصفحة كلها'],
   earlierSections: ['Earlier sections', 'أقسام سابقة'],
   earlierReplies: ['Show earlier replies', 'عرض ردود أقدم'],

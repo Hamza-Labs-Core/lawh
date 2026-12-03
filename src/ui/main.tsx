@@ -54,18 +54,19 @@ function Nav({ path }: { path: string }) {
 }
 
 function App() {
-  const t = useText(), [place, setPlace] = useState({ path: location.pathname, search: location.search }), [me, setMe] = useState<Me | 'nobody' | 'failed' | null>(null);
+  const t = useText(), [place, setPlace] = useState({ path: location.pathname, search: location.search, hash: location.hash }), [me, setMe] = useState<Me | 'nobody' | 'failed' | null>(null);
   const load = async () => {
     try { setMe(await call<Me>('GET', '/me')); }
     catch (error) { setMe(error instanceof CallError && (error.status === 401 || error.status === 404) ? 'nobody' : 'failed'); }
   };
   useEffect(() => {
     void load();
-    const onMove = () => setPlace({ path: location.pathname, search: location.search });
+    const onMove = () => setPlace({ path: location.pathname, search: location.search, hash: location.hash });
     const onOut = () => setMe('nobody');
     addEventListener('popstate', onMove);
+    addEventListener('hashchange', onMove);
     addEventListener('lawh:signed-out', onOut);
-    return () => { removeEventListener('popstate', onMove); removeEventListener('lawh:signed-out', onOut); };
+    return () => { removeEventListener('popstate', onMove); removeEventListener('hashchange', onMove); removeEventListener('lawh:signed-out', onOut); };
   }, []);
   const swReady = typeof me === 'object' && me !== null && me.instance;
   useEffect(() => {
@@ -87,7 +88,7 @@ function App() {
   else if (!me.instance) screen = <Account me={me} onChange={() => void load()} />;
   else if (path === '/connect') screen = <Connect me={me} onSignedOut={() => { setMe(null); void load(); }} />;
   else if (path.startsWith('/settings')) screen = <Settings path={path} search={search} me={me} onChange={() => void load()} />;
-  else if (reading) screen = <PageView project={reading[1]!} slug={reading[2]!} search={search} me={me} />;
+  else if (reading) screen = <PageView project={reading[1]!} slug={reading[2]!} search={search} hash={place.hash} me={me} />;
   else if (path === '/comments') screen = <Comments me={me} />;
   else if (path === '/decisions') screen = <Decisions search={search} me={me} />;
   else screen = <Library search={search} me={me} />;

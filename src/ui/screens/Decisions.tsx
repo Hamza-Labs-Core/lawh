@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { type Answer, call, CallError, type Decision, type Listed, type Me, problemOf, type ProjectName } from '../api';
 import { Failure, Fill, Heading, Link, useBusy, useSettings, useText } from '../app';
+import type { Section } from '../bridgeHost';
 import { day, digits } from '../i18n';
 import { useLiveProjects } from '../live';
 
@@ -44,7 +45,7 @@ function Given({ answer, me }: { answer: Answer; me: Me }) {
 }
 
 /** One question: its options, what was answered, and the form for those who may answer. */
-export function DecisionCard({ decision, answerers, me, level, onChange }: { decision: Decision; answerers: number | null; me: Me; level: 'h2' | 'h3'; onChange: (next: Decision) => void }) {
+export function DecisionCard({ decision, answerers, me, level, outline, onGoTo, onChange }: { decision: Decision; answerers: number | null; me: Me; level: 'h2' | 'h3'; outline?: Section[] | null | undefined; onGoTo?: ((id: string) => void) | undefined; onChange: (next: Decision) => void }) {
   const t = useText(), { lang } = useSettings(), [busy, run] = useBusy(), id = useId(), place = `${me.id} ${decision.id}`;
   const [draft, setDraft] = useState(() => draftFor(place, decision.revision)), [problem, setProblem] = useState<'offline' | 'wait' | 'failed' | 'changedMeanwhile' | 'mayNot' | 'gone' | 'secret' | null>(null);
   const [editing, setEditing] = useState(false), [history, setHistory] = useState<Answer[] | null>(null), [said, setSaid] = useState(false), card = useRef<HTMLDivElement>(null);
@@ -91,11 +92,24 @@ export function DecisionCard({ decision, answerers, me, level, onChange }: { dec
   const most = Math.max(0, ...decision.options.map((o) => decision.agreement.filter((a) => a.optionId === o.id).length));
   const form = decision.mayAnswer && decision.status !== 'withdrawn' && (open || editing);
   const ready = draft.option !== null || (needed === 1 && draft.notes.trim() !== '');
+  const matchedSection = decision.section
+    ? outline?.find((s) => s.id === decision.section) ?? null
+    : outline?.find((s) => s.id === decision.key || s.id === `s-${decision.key}`) ?? null;
+  const sectionId = decision.section ?? matchedSection?.id ?? null;
+  const pageBase = `/p/${decision.project}/${decision.page.slug}`;
+  const bookmarkLink = (targetId: string, title: string, extraClass = '') => {
+    const cls = extraClass ? `text bookmark ${extraClass}` : 'text bookmark';
+    const content = <><span aria-hidden="true">§</span> <Fill text="jumpToSection" title={title} /></>;
+    return onGoTo
+      ? <button type="button" class={cls} onClick={() => onGoTo(targetId)}>{content}</button>
+      : <Link class={cls} to={`${pageBase}#${encodeURIComponent(targetId)}`}>{content}</Link>;
+  };
   return (
     <div class="decision" ref={card} tabIndex={-1} data-status={decision.status}>
       <Title id={`${id}-q`}><bdi dir="auto" lang={decision.page.lang}>{decision.question}</bdi></Title>
       {decision.status !== 'open' && <p><span class={`status ${decision.status === 'answered' ? 'decided' : decision.status === 'stale' ? 'in_review' : ''}`}>{t(decision.status === 'answered' ? 'answered' : decision.status === 'stale' ? 'questionChanged' : 'withdrawn')}</span></p>}
       {decision.context && <p class="lines" dir="auto" lang={decision.page.lang}>{decision.context}</p>}
+      {sectionId && <p class="bookmark-row">{bookmarkLink(sectionId, matchedSection ? matchedSection.title : `#${sectionId}`)}</p>}
       {open && needed > 1 && (
         <p class="muted"><span class="status in_review"><Fill text="agreeing" n={digits(lang, most)} total={digits(lang, needed)} /></span> <Fill text="mustAgree" n={digits(lang, needed)} />
           {answerers !== null && answerers < needed && <> <Fill text="tooFew" can={digits(lang, answerers)} /></>}</p>
@@ -107,12 +121,14 @@ export function DecisionCard({ decision, answerers, me, level, onChange }: { dec
       )}
       <form onSubmit={(event) => { event.preventDefault(); if (ready) record(); }}>
         {(open || form) && (
-          <fieldset class="opts" disabled={!form || busy} aria-labelledby={`${id}-q`}>
+          <fieldset class="opts" aria-labelledby={`${id}-q`}>
             {decision.options.map((option, i) => {
               const chose = decision.agreement.filter((a) => a.optionId === option.id);
-              return (
-                <label key={option.id} class={form ? 'opt' : 'opt fixed'}>
-                  {form && <input type="radio" name={id} value={option.id} checked={draft.option === option.id} onChange={() => write({ option: option.id })} />}
+              const optSection = option.section ?? null;
+              const optMatch = optSection ? outline?.find((s) => s.id === optSection) ?? null : null;
+              const labelEl = (
+                <label key={optSection ? undefined : option.id} class={form ? 'opt' : 'opt fixed'}>
+                  {form && <input type="radio" name={id} value={option.id} checked={draft.option === option.id} disabled={busy} onChange={() => write({ option: option.id })} />}
                   <span>
                     <strong><bdi dir="auto" lang={decision.page.lang}>{option.label}</bdi></strong>{i === 0 && <> <span class="badge">{t('recommended')}</span></>}
                     {option.detail && <span class="lines" dir="auto" lang={decision.page.lang}>{option.detail}</span>}
@@ -121,6 +137,12 @@ export function DecisionCard({ decision, answerers, me, level, onChange }: { dec
                   </span>
                 </label>
               );
+              return optSection ? (
+                <div key={option.id} class="opt-wrap">
+                  {labelEl}
+                  {bookmarkLink(optSection, optMatch ? optMatch.title : `#${optSection}`, 'opt-bookmark')}
+                </div>
+              ) : labelEl;
             })}
           </fieldset>
         )}
@@ -149,8 +171,8 @@ export function DecisionCard({ decision, answerers, me, level, onChange }: { dec
 }
 
 /** A page's questions, beside it or in a sheet over it. */
-export function DecisionList({ items, answerers, me, onChange }: { items: Decision[]; answerers: number | null; me: Me; onChange: (next: Decision) => void }) {
-  return <>{items.map((d) => <DecisionCard key={d.id} decision={d} answerers={answerers} me={me} level="h3" onChange={onChange} />)}</>;
+export function DecisionList({ items, answerers, me, outline, onGoTo, onChange }: { items: Decision[]; answerers: number | null; me: Me; outline?: Section[] | null | undefined; onGoTo?: ((id: string) => void) | undefined; onChange: (next: Decision) => void }) {
+  return <>{items.map((d) => <DecisionCard key={d.id} decision={d} answerers={answerers} me={me} level="h3" outline={outline} onGoTo={onGoTo} onChange={onChange} />)}</>;
 }
 
 const SHOWN = ['open', 'waiting', 'answered'] as const;
@@ -235,7 +257,7 @@ export function Decisions({ search, me }: { search: string; me: Me }) {
             <div class="card">
               <div class="from">
                 <p class="muted"><Link to={`/p/${d.project}/${d.page.slug}`}><bdi lang={d.page.lang}>{d.page.title}</bdi></Link>{lang === 'ar' ? '، ' : ', '}<bdi>{d.projectName[lang]}</bdi></p>
-                <Link class="plain as-button" to={`/p/${d.project}/${d.page.slug}`}>{t('openPage')}</Link>
+                <Link class="plain as-button" to={`/p/${d.project}/${d.page.slug}${d.section ? `#${encodeURIComponent(d.section)}` : ''}`}>{t('openPage')}</Link>
               </div>
               <DecisionCard decision={d} answerers={d.answerers ?? null} me={me} level="h2" onChange={(next) => { keptIds.current.add(next.id); setList((now) => now && { ...now, items: now.items.map((o) => (o.id === next.id ? next : o)) }); }} />
             </div>

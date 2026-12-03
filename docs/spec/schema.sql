@@ -250,7 +250,7 @@ CREATE TABLE decisions (
   status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','answered','stale','withdrawn')),
   answer_seq INTEGER NOT NULL DEFAULT 0,   -- last answer; 0 means none
   decided_seq INTEGER NOT NULL DEFAULT 0,  -- the answer that decided; 0 means none
-  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, section_id TEXT,
   UNIQUE (page_id, key),
   FOREIGN KEY (page_id, project_id) REFERENCES pages(id, project_id)
 );

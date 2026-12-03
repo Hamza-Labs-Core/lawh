@@ -3,7 +3,7 @@ import type { AppEnv } from '../../shared/env';
 /** Decisions as agents and people read them. */
 
 interface DecisionRow {
-  id: string; page_id: string; project_id: string; project: string; key: string; revision: number; status: 'open' | 'answered' | 'stale' | 'withdrawn'; answer_seq: number; updated_at: number;
+  id: string; page_id: string; project_id: string; project: string; key: string; section_id: string | null; revision: number; status: 'open' | 'answered' | 'stale' | 'withdrawn'; answer_seq: number; updated_at: number;
   question: string; context: string; options_json: string; answers_needed: number; page: string; page_title: string; page_lang: 'en' | 'ar'; page_status: string; name_en: string; name_ar: string;
 }
 interface AnswerRow {
@@ -14,7 +14,7 @@ export interface Answer {
   seq: number; revision: number; question: string; optionId: string | null; optionLabel: string | null; notes: string; answeredAt: number;
   answeredBy: { id: string; name: string | null }; needed: number; decides: boolean;
 }
-export interface Option { id: string; label: string; detail?: string; cost?: string }
+export interface Option { id: string; label: string; detail?: string; cost?: string; section?: string }
 export interface Decision { row: DecisionRow; options: Option[]; answer: Answer | null; agreement: Answer[]; history: Answer[] | null }
 
 const MAX_HISTORY = 500;
@@ -34,7 +34,7 @@ export async function readDecisions(env: AppEnv, ids: string[], history = false)
   if (ids.length === 0) return [];
   const list = JSON.stringify(ids);
   const [rows, deciding, agreeing, earlier] = await env.DB.batch([
-    env.DB.prepare(`SELECT d.id, d.page_id, d.project_id, p.slug project, p.name_en, p.name_ar, d.key, d.revision, d.status, d.answer_seq, d.updated_at, r.question, r.context, r.options_json, p.answers_needed,
+    env.DB.prepare(`SELECT d.id, d.page_id, d.project_id, p.slug project, p.name_en, p.name_ar, d.key, d.section_id, d.revision, d.status, d.answer_seq, d.updated_at, r.question, r.context, r.options_json, p.answers_needed,
         g.slug page, g.title page_title, g.lang page_lang, g.status page_status
       FROM json_each(?) j CROSS JOIN decisions d ON d.id = j.value CROSS JOIN pages g ON g.id = d.page_id AND g.deleted_at IS NULL CROSS JOIN projects p ON p.id = d.project_id
       CROSS JOIN decision_revisions r ON r.decision_id = d.id AND r.revision = d.revision`).bind(list),
@@ -55,7 +55,7 @@ export async function readDecisions(env: AppEnv, ids: string[], history = false)
 }
 
 export const decisionJson = ({ row, options, answer, agreement, history }: Decision) => ({
-  id: row.id, pageId: row.page_id, project: row.project, key: row.key, revision: row.revision, status: row.status, question: row.question, context: row.context, options,
+  id: row.id, pageId: row.page_id, project: row.project, key: row.key, section: row.section_id, revision: row.revision, status: row.status, question: row.question, context: row.context, options,
   answer, answersNeeded: row.answers_needed, agreement, ...(history && { history }),
 });
 

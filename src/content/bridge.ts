@@ -93,7 +93,7 @@ export const BRIDGE = `(function () {
   var media = function () { return Array.prototype.filter.call(document.querySelectorAll('img,svg,canvas'), isMedia).slice(0, 500); };
   // The weakest rule there is, in the first layer: any cursor the page chooses wins, also later and in a layer of its own.
   var sheet = document.createElement('style');
-  sheet.textContent = '@layer lawh{:where([data-lawh-zoom]){cursor:zoom-in}}';
+  sheet.textContent = '@layer lawh{:where([data-lawh-zoom]){cursor:zoom-in}:where([data-lawh-target]){outline:2px solid #e0b15a;outline-offset:4px;border-radius:4px}}';
   (document.head || root).prepend(sheet);
   var mark = function () {
     media().forEach(function (el) {
@@ -224,9 +224,21 @@ export const BRIDGE = `(function () {
     var all = media(), index = all.indexOf(el);
     if (index !== -1) { event.preventDefault(); openMedia(index, all); }
   });
+  var highlight = 0, lastTarget = null;
+  var goTo = function (id) {
+    var there = document.getElementById(id) || document.getElementsByName(id)[0];
+    if (!there) return;
+    for (var p = there.parentElement; p; p = p.parentElement) if (p.tagName === 'DETAILS') p.open = true;
+    there.scrollIntoView();
+    if (lastTarget) lastTarget.removeAttribute('data-lawh-target');
+    clearTimeout(highlight);
+    lastTarget = there;
+    there.setAttribute('data-lawh-target', '');
+    highlight = setTimeout(function () { if (lastTarget) lastTarget.removeAttribute('data-lawh-target'); lastTarget = null; }, 1800);
+  };
   addEventListener('message', function (event) {
     if (event.source !== parent || event.origin !== app || !event.data) return;
-    if (event.data.type === 'lawh:go-to') { var there = document.getElementById(String(event.data.id)); if (there) there.scrollIntoView(); }
+    if (event.data.type === 'lawh:go-to') goTo(String(event.data.id || ''));
     if (event.data.type === 'lawh:show-media') openMedia(Number(event.data.index), media(), true);
     if (event.data.type === 'lawh:focus-media') { var el = media()[Number(event.data.index)]; if (el) el.focus(); }
   });
