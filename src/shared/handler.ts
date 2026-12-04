@@ -28,13 +28,13 @@ function withHeaders(response: Response, headers: Record<string, string>): Respo
  * Wraps a Worker's routes: nothing but `openWhenOff` is reachable while `instance` is off, a failure never shows details, and
  * every response gets the host's headers.
  */
-export function guarded<E extends SharedEnv>(route: Route<E>, headers: (env: E) => Record<string, string>, openWhenOff: (request: Request) => boolean = () => false): Route<E> {
+export function guarded<E extends SharedEnv>(route: Route<E>, headers: (env: E, response?: Response) => Record<string, string>, openWhenOff: (request: Request) => boolean = () => false): Route<E> {
   return async (request, env, ctx) => {
     try {
       const response = openWhenOff(request) || (await isOn(env.DB, 'instance'))
         ? await route(request, env, ctx)
         : errorResponse('feature_off', 'This feature is off.');
-      return withHeaders(response, headers(env));
+      return withHeaders(response, headers(env, response));
     } catch (error) {
       // The name only: a message can hold page text, and logs must not.
       console.error('unhandled', error instanceof Error ? error.name : typeof error);

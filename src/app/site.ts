@@ -1,11 +1,14 @@
 import type { AppEnv } from '../shared/env';
 import { errorResponse } from '../shared/errors';
 import { origins } from '../shared/origin';
+import { isOn } from '../shared/switches';
+import { hasSessionCookie } from './people/session';
+import { isPublicSitePath, servePublicSite } from './publicSite';
 
 // Every page of the app is the same document; its script shows the screen for the address.
-const PAGES = /^\/(?:|link|device|approve|connect|decisions|comments|settings(?:\/(?:agents|projects|deleted|data|webhooks|teams|people))?|p\/[a-z0-9][a-z0-9-]{0,79}\/[a-z0-9][a-z0-9-]{0,79})$/;
+const PAGES = /^\/(?:|sign-in|link|device|approve|connect|decisions|comments|settings(?:\/(?:agents|projects|deleted|data|webhooks|teams|people))?|p\/[a-z0-9][a-z0-9-]{0,79}\/[a-z0-9][a-z0-9-]{0,79})$/;
 /** Reachable while the instance is off: sign-in, setup, and the static shell files they link to. */
-const OPEN = /^\/(?:|link)$/;
+const OPEN = /^\/(?:|sign-in|link)$/;
 const ASSET = /^\/assets\/[a-z]+-[A-Za-z0-9]{8}\.(?:js|css)$/;
 const STATIC_FILES: Record<string, { type: string; cache: string; openWhenOff: boolean }> = {
   '/manifest.webmanifest': { type: 'application/manifest+json; charset=utf-8', cache: 'no-cache', openWhenOff: true },
@@ -23,6 +26,18 @@ export const isOpenPage = (request: Request, url: URL): boolean =>
 
 export async function servePage(request: Request, env: AppEnv, url: URL): Promise<Response> {
   if (!read(request)) return errorResponse('not_found', 'Not found.');
+  if (url.pathname === '/' && (!hasSessionCookie(request, env) || url.searchParams.get('public') === '1')) {
+    const { results } = await env.DB.prepare("SELECT key FROM settings WHERE key IN ('instance','public_site') AND value_json = 'true'").all();
+    if (results.length === 2) {
+      const publicResponse = await servePublicSite(request, env, url);
+      if (publicResponse) return publicResponse;
+    }
+  }
+  if (isPublicSitePath(url.pathname)) {
+    if (!(await isOn(env.DB, 'public_site'))) return errorResponse('not_found', 'Not found.');
+    const publicResponse = await servePublicSite(request, env, url);
+    if (publicResponse) return publicResponse;
+  }
   if (url.pathname === '/connect.md') {
     const response = await env.ASSETS.fetch(new Request(new URL('/connect.md', url), { method: 'GET' }));
     if (!response.ok) return errorResponse('not_found', 'Not found.');

@@ -11,7 +11,7 @@ import { exportFiles, exportPlan, exportRows } from './exportData';
 import { deletePage, listDeleted, restorePage, setStatus } from './manage';
 import { addProject, renameProject } from './projects';
 import { cancelInvite, invitePerson, listPeople, makeResetLink, removePerson, renewInviteLink } from './people';
-import { readSettings, setLiveSwitch, setRetention, setTeamsSwitch, setWebhookHosts, setWebhooksSwitch } from './settings';
+import { readSettings, setLiveSwitch, setPublicSiteSwitch, setRetention, setTeamsSwitch, setWebhookHosts, setWebhooksSwitch } from './settings';
 import { addTeam, addTeamMember, addTeamProject, deleteTeam, listTeams, removeTeamMember, removeTeamProject, renameTeam, setTeamMemberLevel } from './teams';
 import { addWebhook, deleteWebhook, listWebhooks, resendDelivery, updateWebhook } from './webhooks';
 import { approveDevice, claimDevice, lookAtDevice, startDevice } from './devices';
@@ -86,6 +86,7 @@ export const peopleRoutes: PeopleRoute[] = [
   person('PUT', '/settings/retention', false, setRetention),
   person('PUT', '/switches/teams', false, setTeamsSwitch),
   person('PUT', '/switches/live', false, setLiveSwitch),
+  person('PUT', '/switches/public-site', false, setPublicSiteSwitch),
   person('PUT', '/switches/webhooks', false, setWebhooksSwitch),
   person('PUT', '/settings/webhook-hosts', false, setWebhookHosts),
   person('GET', '/webhooks', false, listWebhooks),

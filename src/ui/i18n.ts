@@ -362,6 +362,13 @@ const TEXT = {
   livePingsOff: ['Live pings are off.', 'التنبيهات الفورية متوقفة.'],
   turnLiveOn: ['Turn live pings on', 'تشغيل التنبيهات الفورية'],
   turnLiveOff: ['Turn live pings off', 'إيقاف التنبيهات الفورية'],
+  publicSite: ['Public landing page', 'الصفحة التعريفية العامة'],
+  publicSiteHelp: ['Show a search-indexed Lawh landing page (“Host your own private AI artifact vault”) to signed-out visitors at /, with Sign in in the top bar. Private pages, decisions, and APIs always stay passkey-protected and unlisted.', 'عرض صفحة تعريفية مفهرسة لمحركات البحث عن لوح («استضف خزنة مخرجات الذكاء الاصطناعي الخاصة بك») للزوار غير المسجلين على / مع أزرار الدخول في الشريط العلوي. تبقى صفحاتك وقراراتك وواجهاتك خاصة ومحمية بمفاتيح المرور.'],
+  publicSiteOn: ['Public landing page is on.', 'الصفحة التعريفية العامة مفعّلة.'],
+  publicSiteOff: ['Public landing page is off. Visitors only see the sign-in screen.', 'الصفحة التعريفية العامة متوقفة، ويرى الزوار شاشة تسجيل الدخول فقط.'],
+  turnPublicSiteOn: ['Turn public landing page on', 'تشغيل الصفحة التعريفية العامة'],
+  turnPublicSiteOff: ['Turn public landing page off', 'إيقاف الصفحة التعريفية العامة'],
+  previewPublicSite: ['Preview public landing page', 'معاينة الصفحة التعريفية العامة'],
 } as const;
 
 export type Key = keyof typeof TEXT;
