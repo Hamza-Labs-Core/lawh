@@ -122,8 +122,8 @@ pre {
   text-decoration: none;
   font-weight: 700;
   font-size: 19px;
-  min-height: 44px;
-  min-width: 44px;
+  min-height: 45px;
+  min-width: 45px;
 }
 
 .brand img {
@@ -145,8 +145,8 @@ pre {
   text-decoration: none;
   color: var(--mut);
   padding: 0 11px;
-  min-height: 44px;
-  min-width: 44px;
+  min-height: 45px;
+  min-width: 45px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -176,8 +176,8 @@ pre {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 44px;
-  min-width: 44px;
+  min-height: 45px;
+  min-width: 45px;
   padding: 0 14px;
   border-radius: 10px;
   border: 1px solid var(--edge);
@@ -232,7 +232,7 @@ section + section {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-height: 44px;
+  min-height: 45px;
   padding: 6px 16px;
   border-radius: 999px;
   border: 1px solid var(--line);
@@ -301,8 +301,8 @@ section + section {
 }
 
 .tab {
-  min-height: 44px;
-  min-width: 44px;
+  min-height: 45px;
+  min-width: 45px;
   padding: 0 14px;
   border-radius: 8px;
   border: 1px solid transparent;
@@ -340,8 +340,8 @@ section + section {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 44px;
-  min-width: 44px;
+  min-height: 45px;
+  min-width: 45px;
   padding: 0 14px;
   border-radius: 8px;
   border: 1px solid var(--edge);
@@ -635,8 +635,8 @@ section + section {
   align-self: flex-start;
   gap: 8px;
   max-width: 100%;
-  min-height: 44px;
-  min-width: 44px;
+  min-height: 45px;
+  min-width: 45px;
   padding: 8px 12px;
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -964,8 +964,8 @@ footer {
 
 .footer-links a {
   text-decoration: none;
-  min-height: 44px;
-  min-width: 44px;
+  min-height: 45px;
+  min-width: 45px;
   display: inline-flex;
   align-items: center;
 }
