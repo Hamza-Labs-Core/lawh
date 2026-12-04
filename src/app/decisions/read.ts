@@ -14,7 +14,7 @@ export interface Answer {
   seq: number; revision: number; question: string; optionId: string | null; optionLabel: string | null; notes: string; answeredAt: number;
   answeredBy: { id: string; name: string | null }; needed: number; decides: boolean;
 }
-export interface Option { id: string; label: string; detail?: string; cost?: string; section?: string }
+export interface Option { id: string; label: string; detail?: string; cost?: string }
 export interface Decision { row: DecisionRow; options: Option[]; answer: Answer | null; agreement: Answer[]; history: Answer[] | null }
 
 const MAX_HISTORY = 500;
@@ -50,7 +50,7 @@ export async function readDecisions(env: AppEnv, ids: string[], history = false)
   const found = new Map((rows!.results as DecisionRow[]).map((row) => [row.id, row]));
   return ids.flatMap((id) => {
     const row = found.get(id);
-    return row ? [{ row, options: JSON.parse(row.options_json) as Option[], answer: answers(deciding, id)[0] ?? null, agreement: answers(agreeing, id), history: history ? answers(earlier, id).reverse() : null }] : [];
+    return row ? [{ row, options: (JSON.parse(row.options_json) as Option[]).map(({ id: oid, label, detail, cost }) => ({ id: oid, label, ...(detail && { detail }), ...(cost && { cost }) })), answer: answers(deciding, id)[0] ?? null, agreement: answers(agreeing, id), history: history ? answers(earlier, id).reverse() : null }] : [];
   });
 }
 

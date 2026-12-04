@@ -23,12 +23,11 @@ function readSection(value: unknown, what: string): string | null {
   return clean;
 }
 
-function readOption(value: unknown): { id: string; label: string; detail?: string; cost?: string; section?: string } {
+function readOption(value: unknown): { id: string; label: string; detail?: string; cost?: string } {
   if (!isObject(value)) throw invalid('Each option must be an object.');
-  onlyKeys(value, ['id', 'label', 'detail', 'cost', 'section']);
+  onlyKeys(value, ['id', 'label', 'detail', 'cost']);
   const detail = value.detail === undefined ? '' : text(value.detail, 'detail', { max: 2000 }), cost = value.cost === undefined ? '' : text(value.cost, 'cost', { max: 300 });
-  const section = readSection(value.section, 'option.section');
-  return { id: name(value.id, 'An option id'), label: text(value.label, 'label', { min: 1, max: 200 }), ...(detail && { detail }), ...(cost && { cost }), ...(section && { section }) };
+  return { id: name(value.id, 'An option id'), label: text(value.label, 'label', { min: 1, max: 200 }), ...(detail && { detail }), ...(cost && { cost }) };
 }
 
 export function readDeclared(value: unknown): Declared[] {

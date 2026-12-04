@@ -59,7 +59,7 @@ export const setActive = (page: Page, value: boolean) => page.evaluate((v) => { 
 
 export async function leave(member: string): Promise<void> { await db(`UPDATE members SET removed_at=${Date.now()} WHERE id='${member}' AND removed_at IS NULL`); }
 
-export interface Ask { key?: string; section?: string | null; question: string; context?: string; options?: { id: string; label: string; detail?: string; cost?: string; section?: string }[]; status?: string }
+export interface Ask { key?: string; section?: string | null; question: string; context?: string; options?: { id: string; label: string; detail?: string; cost?: string }[]; status?: string }
 export interface Asked { project: string; slug: string; pageId: string; ids: string[]; path: string }
 const text = (value: string) => `'${value.replaceAll("'", "''")}'`;
 const ulid = () => randomBytes(13).toString('hex').toUpperCase();
