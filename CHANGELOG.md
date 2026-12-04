@@ -2,6 +2,12 @@
 
 All notable changes to Lawh are documented in this file.
 
+## [1.7.0] - 2026-12-03
+
+### Added
+- **Full-screen image viewer with bottom horizontal decision dock:** Clicking any image to expand it now matches nearby bookmark anchors (`id`s and preceding headings) to the page's related decision and docks that decision along the bottom of the viewer with horizontal options, single-line notes, direct answer recording, collapse/expand toggle, and live updates as you step between pictures with `‹` / `›`.
+- **Browser full-screen mode button:** Added a **Full screen** / **Exit full screen** toggle (`requestFullscreen()`) in the image viewer toolbar when supported by the browser.
+
 ## [1.6.1] - 2026-12-03
 
 ### Fixed

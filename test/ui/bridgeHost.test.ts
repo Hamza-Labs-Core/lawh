@@ -44,7 +44,16 @@ describe('pictures', () => {
     [{ kind: 'svg', text: '<svg/>', width: 1, height: 2, more: 1 }, { kind: 'svg', text: '<svg/>', width: 1, height: 2 }],
     [{ kind: 'none', more: 1 }, { kind: 'none' }],
   ])('copies only what it knows: %j', (data, picture) => {
-    expect(media(data)).toEqual({ type: 'open-media', asked: false, index: 1, total: 2, label: 'L', background: 'rgba(0, 0, 0, 0.5)', picture });
+    expect(media(data)).toEqual({ type: 'open-media', asked: false, index: 1, total: 2, label: 'L', background: 'rgba(0, 0, 0, 0.5)', anchors: [], picture });
+  });
+
+  it('sanitizes nearby bookmark anchors on open-media messages', () => {
+    const raw = ['gif-posts', '', 5, 'gif-posts', 'x'.repeat(201), ...Array.from({ length: 25 }, (_, i) => `sec-${i}`)];
+    const got = read({ type: 'lawh:open-media', index: 0, total: 1, label: '', background: 'rgb(0, 0, 0)', kind: 'none', anchors: raw }) as { anchors: string[] };
+    expect(got.anchors).toHaveLength(20);
+    expect(got.anchors[0]).toBe('gif-posts');
+    expect(got.anchors[1]).toBe('sec-0');
+    expect(got.anchors[19]).toBe('sec-18');
   });
 });
 

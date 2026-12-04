@@ -346,6 +346,74 @@ test('the viewer takes what to show from the app only, and sends nothing but key
   expect(await color(page, [0.45, 0.5])).toEqual([255, 0, 0, 255]);
 });
 
+test('expanding a picture docks its related decision at the bottom with horizontal options', async ({ page, member, ask }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  // Also test light app mode so the dark viewer dock keeps full contrast regardless of outer theme.
+  await page.addInitScript(() => { if (self === top && location.protocol !== 'about:') localStorage.setItem('lawh-mode', 'light'); });
+  const asked = await ask([
+    { key: 'photo-check', section: 'photo', question: 'Approve the hero photo?' },
+    { key: 'chart-check', section: 'chart', question: 'Approve the monthly chart?' },
+  ], { like: 'media' });
+  await enter(page.context(), member);
+  await page.goto(`${APP}${asked.path}`);
+  await expect(inside(page).locator('#photo')).toHaveAttribute('tabindex', '0');
+
+  await inside(page).locator('#photo').click();
+  await color(page);
+  const dock = viewer(page).locator('.viewer-decision');
+  await expect(dock).toBeVisible();
+  await expect(dock.getByRole('heading', { name: 'Approve the hero photo?' })).toBeVisible();
+
+  // Options sit horizontally on the same row on desktop.
+  const opts = dock.locator('.viewer-opt');
+  await expect(opts).toHaveCount(3);
+  const boxes = await Promise.all([0, 1, 2].map((i) => opts.nth(i).boundingBox()));
+  expect(Math.abs(boxes[0]!.y - boxes[1]!.y)).toBeLessThanOrEqual(2);
+  expect(Math.abs(boxes[1]!.y - boxes[2]!.y)).toBeLessThanOrEqual(2);
+  expect(boxes[1]!.x).toBeGreaterThan(boxes[0]!.x);
+
+  // Accessibility, touch targets, and zero horizontal overflow with the horizontal decision form open.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  for (const button of await page.locator('dialog.viewer button:visible').all()) {
+    const box = (await button.boundingBox())!;
+    expect(Math.min(box.width, box.height), await button.innerText()).toBeGreaterThanOrEqual(44);
+  }
+  expect((await new AxeBuilder({ page }).include('dialog.viewer').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()).violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.html).join(' ')}`)).toEqual([]);
+
+  // Stepping to another picture switches the bottom dock to that picture's decision.
+  await page.getByRole('button', { name: 'Next picture' }).click();
+  await expect(counter(page)).toHaveText('2 of 7');
+  await expect(dock).toHaveCount(0);
+  await page.getByRole('button', { name: 'Next picture' }).click();
+  await expect(counter(page)).toHaveText('3 of 7');
+  await expect(dock.getByRole('heading', { name: 'Approve the monthly chart?' })).toBeVisible();
+
+  // Typing +, -, 0, and arrows in notes never triggers viewer zoom or navigation.
+  const notes = dock.getByRole('textbox');
+  await notes.click();
+  await page.keyboard.type('+1 -0');
+  await page.keyboard.press('ArrowRight');
+  await expect(notes).toHaveValue('+1 -0');
+  await expect(counter(page)).toHaveText('3 of 7');
+
+  // Record the decision right inside the full-screen viewer.
+  await dock.getByText('Database blobs').click();
+  await dock.getByRole('button', { name: 'Record decision' }).click();
+  await expect(dock.getByText('Recorded.')).toBeVisible();
+  await expect(dock.locator('.viewer-answered')).toContainText('Database blobs');
+
+  // Collapse and re-expand the decision bar.
+  await dock.getByRole('button', { name: 'Hide' }).click();
+  await expect(dock.locator('.viewer-decision-body')).toHaveCount(0);
+  await dock.getByRole('button', { name: 'Show decision' }).click();
+  await expect(dock.locator('.viewer-decision-body')).toBeVisible();
+
+  // Closing the viewer keeps the recorded answer synced in the page sidebar.
+  await page.keyboard.press('Escape');
+  await expect(viewer(page)).toHaveCount(0);
+  await expect(page.locator('.decision').filter({ hasText: 'Approve the monthly chart?' }).locator('.given')).toContainText('Database blobs');
+});
+
 for (const lang of ['en', 'ar'] as const) for (const mode of ['dark', 'light'] as const) for (const width of [390, 1280]) {
   test(`the viewer fits and is accessible (${lang}, ${mode}, ${width})`, async ({ page, member, browserName }) => {
     await page.setViewportSize({ width, height: width < 500 ? 844 : 800 });

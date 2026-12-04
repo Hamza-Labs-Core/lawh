@@ -196,12 +196,37 @@ export const BRIDGE = `(function () {
     }
     return createImageBitmap(el).then(function (bitmap) { return { kind: 'bitmap', bitmap: bitmap }; });
   };
+  // Nearest bookmark ids around this picture: its own/ancestor ids first, then preceding section headings upward.
+  var anchorsOf = function (el) {
+    var ids = [], seen = Object.create(null);
+    var add = function (id) {
+      if (!id || id.length > 200 || seen[id] || ids.length >= 20) return;
+      seen[id] = true;
+      ids.push(id);
+    };
+    for (var at = el; at && at.nodeType === 1; at = at.parentElement) { if (at.id) add(at.id); }
+    var headings = document.querySelectorAll('h1,h2,h3,h4'), before = [];
+    for (var i = 0; i < headings.length; i++) {
+      var h = headings[i];
+      if (h.id && (h.compareDocumentPosition(el) & 4)) before.push(h);
+    }
+    var minLevel = 5;
+    for (var j = before.length - 1; j >= 0; j--) {
+      var level = Number(before[j].tagName[1]);
+      if (level < minLevel) {
+        add(before[j].id);
+        minLevel = level;
+        if (minLevel === 1) break;
+      }
+    }
+    return ids;
+  };
   // asked: the app wants it, for its arrows.
   var openMedia = function (index, all, asked) {
     var el = all[index];
     // The page took it away since: said, so the arrows don't wait.
-    if (!el) { if (index >= 0 && index < 500) parent.postMessage({ type: 'lawh:open-media', asked: asked, kind: 'none', index: index, total: index + 1, label: '', background: 'rgb(0, 0, 0)' }, app); return; }
-    var about = { type: 'lawh:open-media', asked: asked, index: index, total: all.length, label: labelOf(el), background: backgroundOf(el) };
+    if (!el) { if (index >= 0 && index < 500) parent.postMessage({ type: 'lawh:open-media', asked: asked, kind: 'none', index: index, total: index + 1, label: '', background: 'rgb(0, 0, 0)', anchors: [] }, app); return; }
+    var about = { type: 'lawh:open-media', asked: asked, index: index, total: all.length, label: labelOf(el), background: backgroundOf(el), anchors: anchorsOf(el) };
     var post = function (data) {
       try { parent.postMessage(Object.assign({}, about, data), app, data.bitmap ? [data.bitmap] : []); }
       // A bitmap made from another origin's pixels can't be sent.

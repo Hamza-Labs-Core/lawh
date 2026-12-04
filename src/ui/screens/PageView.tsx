@@ -5,7 +5,7 @@ import { discard, type Media, readBridgeMessage, type Section } from '../bridgeH
 import { day, digits, translate } from '../i18n';
 import { useLiveProjects } from '../live';
 import { CommentList, mergeThreads, type Threads } from './Comments';
-import { DecisionList, decisionSignature, left } from './Decisions';
+import { DecisionList, decisionSignature, left, relatedDecision } from './Decisions';
 import { StatusMark } from './Library';
 import { taken, Viewer } from './Viewer';
 
@@ -265,7 +265,7 @@ export function PageView({ project, slug, search, hash = '', me }: { project: st
       )}
       {managing && <Manage path={path} status={page.status} returnTo={managing} onClose={closeManaging} onStatus={(status) => setPage((p) => (p !== null && typeof p === 'object' ? { ...p, status } : p))} />}
       {versions && <Versions path={path} project={project} slug={slug} shown={page.version.n} current={page.currentVersion} returnTo={versions} onClose={closeVersions} />}
-      {media !== null && <Viewer media={media} frameUrl={page.viewer} onMove={moveTo} onClose={closeMedia} onBlock={block} />}
+      {media !== null && <Viewer media={media} frameUrl={page.viewer} onMove={moveTo} onClose={closeMedia} onBlock={block} decision={relatedDecision(questions, media.anchors)} answerers={asks?.answerers ?? null} me={me} onDecisionChange={answeredOne} />}
       {link !== null && <LeaveDialog url={link} returnTo={frame.current} onClose={cancelLink} onOpened={openedLink} onBlock={block} />}
     </div>
   );
