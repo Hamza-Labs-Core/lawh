@@ -169,6 +169,8 @@ function pick(keys: JsonWebKey[], alg: keyof typeof ALGORITHMS, kid: unknown): J
 async function importKey(alg: keyof typeof ALGORITHMS, jwk: JsonWebKey): Promise<CryptoKey> {
   // Only the key's own numbers: `key_ops`, `alg` or `use` would make some engines refuse it.
   const text = (value: unknown): string => { if (typeof value !== 'string') throw new ProviderError('bad key'); return value; };
+  // RSA keys under 2048 bits are refused.
+  if (alg === 'RS256' && decode(text(jwk.n)).length < 256) throw new ProviderError('bad key');
   const material: JsonWebKey = alg === 'ES256' ? { kty: 'EC', crv: 'P-256', x: text(jwk.x), y: text(jwk.y) } : { kty: 'RSA', n: text(jwk.n), e: text(jwk.e) };
   return crypto.subtle.importKey('jwk', material, ALGORITHMS[alg].import, false, ['verify']);
 }
