@@ -2,6 +2,12 @@
 
 All notable changes to Lawh are documented in this file.
 
+## [1.8.1] - 2026-12-04
+
+### Improved
+- **Default Library view is now "In review":** Opening `/` filters pages to **In review** by default (with a one-click **Show all pages** action when none are in review, and `/?status=all` for viewing every status).
+- **Project dropdown in the Pages nav:** Clicking **Pages** in the navigation bar opens a dropdown listing **All projects** and each of your projects so you can jump straight to a project-filtered view (`/?project=<slug>`).
+
 ## [1.8.0] - 2026-12-04
 
 ### Added

@@ -5,20 +5,26 @@ import { activation, APP, db, enter, join, setActive, test } from './people';
 const open = async (page: Page, member: string, path = '/') => { await join(member); await enter(page.context(), member); await page.goto(`${APP}${path}`); };
 const frame = (page: Page) => page.frameLocator('iframe.page-frame');
 
-test('the list filters by status and tag, keeps its filters in the address, and Back undoes them', async ({ page, member }) => {
+test('the list defaults to In review, filters by status and tag, keeps its filters in the address, and Back undoes them', async ({ page, member }) => {
   await open(page, member);
   await expect(page.getByRole('heading', { name: 'Pages' })).toBeVisible();
-  await page.getByLabel('Status').selectOption('In review');
+  await expect(page.getByLabel('Status')).toHaveValue('in_review');
   await expect(page.getByRole('link', { name: /Photo storage options/ })).toBeVisible();
   await expect(page.locator('.grid li')).toHaveCount(1);
-  expect(page.url()).toBe(`${APP}/?status=in_review`);
+  expect(page.url()).toBe(`${APP}/`);
+  await page.getByLabel('Status').selectOption('Any status');
+  await expect(page.locator('.grid li').nth(5)).toBeVisible();
+  expect(page.url()).toBe(`${APP}/?status=all`);
+  await page.getByLabel('Status').selectOption('In review');
+  await expect(page.locator('.grid li')).toHaveCount(1);
+  expect(page.url()).toBe(`${APP}/`);
   const tag = page.getByRole('combobox', { name: 'Tag' });
   await tag.fill('we');
   await expect(page.locator('.options [role=option]')).toHaveText(['weather']);
   await tag.press('ArrowDown');
   await tag.press('Enter');
   await expect(page.getByText('No pages match these filters.')).toBeVisible();
-  expect(page.url()).toBe(`${APP}/?status=in_review&tag=weather`);
+  expect(page.url()).toBe(`${APP}/?tag=weather`);
   await page.reload();
   await expect(page.getByText('No pages match these filters.')).toBeVisible();
   await page.getByRole('button', { name: 'Remove the tag filter: weather' }).click();
@@ -26,7 +32,7 @@ test('the list filters by status and tag, keeps its filters in the address, and 
   await page.goBack();
   await expect(page.getByText('No pages match these filters.')).toBeVisible();
   await page.getByRole('button', { name: 'Clear filters' }).click();
-  await expect(page.locator('.grid li').nth(5)).toBeVisible();
+  await expect(page.locator('.grid li')).toHaveCount(1);
   expect(page.url()).toBe(`${APP}/`);
 });
 
@@ -189,10 +195,23 @@ test('choosing the version already shown closes the dialog and adds nothing to t
   expect(await page.evaluate(() => history.length)).toBe(before);
 });
 
-test('filters by project, with the tags of that project', async ({ page, member }) => {
+test('filters by project from the Pages nav dropdown and select, with the tags of that project', async ({ page, member }) => {
   await join(member, 1, true); await enter(page.context(), member);
   await page.goto(APP);
-  await page.getByLabel('Project').selectOption('Two');
+  // Open the Pages nav dropdown and jump straight to project Two.
+  const navPages = page.locator('.places .nav-trigger');
+  await navPages.click();
+  const menu = page.locator('.nav-menu');
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole('link', { name: 'All projects' })).toBeVisible();
+  await menu.getByRole('link', { name: 'Two' }).click();
+  await expect(page).toHaveURL(`${APP}/?project=two`);
+  await expect(menu).toBeHidden();
+  await expect(page.getByLabel('Project')).toHaveValue('two');
+  // Project Two has only a draft page, so default In review shows the empty state with a 1-click "Show all pages" button.
+  await expect(page.getByText('No pages in review.')).toBeVisible();
+  await page.getByRole('button', { name: 'Show all pages' }).click();
+  await expect(page).toHaveURL(`${APP}/?project=two&status=all`);
   await expect(page.locator('.grid li')).toHaveCount(1);
   await expect(page.getByRole('link', { name: /In the second project/ })).toBeVisible();
   const tag = page.getByRole('combobox', { name: 'Tag' });
@@ -222,7 +241,7 @@ test('a filter that is not available can be cleared', async ({ page, member }) =
   await expect(page.getByText('A filter in this address isn’t available.')).toBeVisible();
   await expect(page.getByLabel('Status')).toBeVisible();
   await page.getByRole('button', { name: 'Clear filters' }).click();
-  await expect(page.locator('.grid li')).toHaveCount(30);
+  await expect(page.locator('.grid li')).toHaveCount(1);
   await page.goto(`${APP}/?status=bogus`);
   await expect(page.getByText('A filter in this address isn’t available.')).toBeVisible();
 });
@@ -318,7 +337,7 @@ test('a list that fails can be tried again', async ({ page, member }) => {
   await expect(page.getByRole('alert')).toHaveText('No connection.');
   await page.unroute('**/app-api/pages*');
   await page.getByRole('button', { name: 'Try again' }).click();
-  await expect(page.locator('.grid li')).toHaveCount(30);
+  await expect(page.locator('.grid li')).toHaveCount(1);
 });
 
 for (const lang of ['en', 'ar'] as const) for (const mode of ['dark', 'light'] as const) for (const width of [390, 1280]) {
@@ -337,8 +356,10 @@ for (const lang of ['en', 'ar'] as const) for (const mode of ['dark', 'light'] a
       if (shots && browserName === 'chromium') await page.screenshot({ path: `${shots}/${name}-${lang}-${mode}-${width}.png` });
     };
     await open(page, member); await expect(page.locator('.grid li').first()).toBeVisible(); await check('library');
+    await page.locator('.places .nav-trigger').click(); await expect(page.locator('.nav-menu a').first()).toBeVisible(); await check('library-nav-projects');
+    await page.keyboard.press('Escape');
     await page.locator('input[role=combobox]').last().click(); await expect(page.locator('.options [role=option]').first()).toBeVisible(); await check('library-tags');
-    await page.locator('input[role=combobox]').first().fill(lang === 'ar' ? 'مقارنه' : 'photo'); await expect(page.locator('.search .options [role=option]').first()).toBeVisible(); await check('library-search');
+    await page.locator('input[role=combobox]').first().fill(lang === 'ar' ? 'مرحبا' : 'photo'); await expect(page.locator('.search .options [role=option]').first()).toBeVisible(); await check('library-search');
     await page.goto(`${APP}/?status=decided`); await expect(page.locator('.empty')).toBeVisible(); await check('library-empty');
     await page.goto(`${APP}/p/one/good`); await expect(frame(page).getByRole('heading', { level: 1 })).toBeVisible(); await check('page');
     await frame(page).locator('#out').click(); await expect(page.getByRole('dialog')).toBeVisible(); await check('leave');

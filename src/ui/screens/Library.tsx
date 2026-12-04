@@ -4,18 +4,45 @@ import { Failure, Fill, go, Heading, Link, useSettings, useText } from '../app';
 import { day, digits } from '../i18n';
 import { useLiveProjects } from '../live';
 
-const STATUSES: Status[] = ['draft', 'in_review', 'decided', 'archived'];
+const DEFAULT_STATUS: Status = 'in_review';
+const STATUSES: Status[] = ['in_review', 'draft', 'decided', 'archived'];
 const KEYS = ['q', 'project', 'status', 'tag'] as const;
 type Filters = Record<(typeof KEYS)[number], string>;
 
-const readFilters = (search: string): Filters => { const query = new URLSearchParams(search); return { q: query.get('q') ?? '', project: query.get('project') ?? '', status: query.get('status') ?? '', tag: query.get('tag') ?? '' }; };
-const queryOf = (filters: Filters): string => { const query = new URLSearchParams(); for (const key of KEYS) if (filters[key]) query.set(key, filters[key]); return query.toString(); };
+const readFilters = (search: string): Filters => {
+  const query = new URLSearchParams(search);
+  const status = query.get('status');
+  return {
+    q: query.get('q') ?? '',
+    project: query.get('project') ?? '',
+    status: status === null || status === '' ? DEFAULT_STATUS : status,
+    tag: query.get('tag') ?? '',
+  };
+};
+const urlQueryOf = (filters: Filters): string => {
+  const query = new URLSearchParams();
+  for (const key of KEYS) {
+    const val = filters[key];
+    if (!val || (key === 'status' && val === DEFAULT_STATUS)) continue;
+    query.set(key, val);
+  }
+  return query.toString();
+};
+const apiQueryOf = (filters: Filters): string => {
+  const query = new URLSearchParams();
+  for (const key of KEYS) {
+    const val = filters[key];
+    if (!val || (key === 'status' && val === 'all')) continue;
+    query.set(key, val);
+  }
+  return query.toString();
+};
 
 export const StatusMark = ({ status }: { status: Status }) => <span class={`status ${status}`}>{useText()(status)}</span>;
 
 /** Pages, newest first, by project, status and tag. The filters are in the address, so Back and a shared link keep them. */
 export function Library({ search, me }: { search: string; me: Me }) {
-  const t = useText(), { lang } = useSettings(), filters = readFilters(search), query = queryOf(filters);
+  const t = useText(), { lang } = useSettings(), filters = readFilters(search), urlQuery = urlQueryOf(filters), apiQuery = apiQueryOf(filters);
   const [projects, setProjects] = useState<ProjectName[] | null>(null), [projectsProblem, setProjectsProblem] = useState<'offline' | 'wait' | 'failed' | null>(null), [list, setList] = useState<Listed<PageItem> | null>(null), [tries, setTries] = useState(0), [projectTries, setProjectTries] = useState(0);
   const [problem, setProblem] = useState<'offline' | 'wait' | 'failed' | 'filter' | null>(null);
   // Ends with the list it belongs to: "Show more" of an old list must not touch the new one.
@@ -33,17 +60,17 @@ export function Library({ search, me }: { search: string; me: Me }) {
     stopList.current = stop;
     loadedMore.current = false;
     setList(null); setProblem(null); setLoadingMore(false); loadingNow.current = false;
-    call<Listed<PageItem>>('GET', `/pages${query && `?${query}`}`, undefined, stop.signal).then(setList, (error: unknown) => {
-      if (!stop.signal.aborted) setProblem(query && error instanceof CallError && (error.status === 404 || error.status === 422) ? 'filter' : problemOf(error));
+    call<Listed<PageItem>>('GET', `/pages${apiQuery && `?${apiQuery}`}`, undefined, stop.signal).then(setList, (error: unknown) => {
+      if (!stop.signal.aborted) setProblem(urlQuery && error instanceof CallError && (error.status === 404 || error.status === 422) ? 'filter' : problemOf(error));
     });
     return () => { stop.abort(); liveStop.current?.abort(); };
-  }, [query, tries]);
+  }, [apiQuery, urlQuery, tries]);
   useLiveProjects(filters.project ? [filters.project] : (projects?.map((p) => p.slug) ?? []), Boolean(me.live), () => {
     if (loadingNow.current) return;
     liveStop.current?.abort();
     const stop = new AbortController();
     liveStop.current = stop;
-    call<Listed<PageItem>>('GET', `/pages${query && `?${query}`}`, undefined, stop.signal).then((fresh) => {
+    call<Listed<PageItem>>('GET', `/pages${apiQuery && `?${apiQuery}`}`, undefined, stop.signal).then((fresh) => {
       if (stop.signal.aborted) return;
       setProblem(null);
       setList((now) => {
@@ -54,7 +81,7 @@ export function Library({ search, me }: { search: string; me: Me }) {
       });
     }, () => undefined);
   });
-  const set = (change: Partial<Filters>) => { const next = queryOf({ ...filters, ...change }); go(next ? `/?${next}` : '/'); };
+  const set = (change: Partial<Filters>) => { const next = urlQueryOf({ ...filters, ...change }); go(next ? `/?${next}` : '/'); };
   const more = async () => {
     const { signal } = stopList.current;
     // A ref, because a second press can come before the button is drawn as disabled.
@@ -62,7 +89,7 @@ export function Library({ search, me }: { search: string; me: Me }) {
     loadingNow.current = true;
     setLoadingMore(true); setProblem(null);
     try {
-      const next = await call<Listed<PageItem>>('GET', `/pages?${query}&cursor=${list!.next!}`, undefined, signal);
+      const next = await call<Listed<PageItem>>('GET', `/pages?${apiQuery ? `${apiQuery}&` : ''}cursor=${list!.next!}`, undefined, signal);
       if (!signal.aborted) {
         loadedMore.current = true;
         setList((now) => ({ items: [...now!.items, ...next.items], next: next.next }));
@@ -70,6 +97,9 @@ export function Library({ search, me }: { search: string; me: Me }) {
     } catch (error) { if (!signal.aborted) setProblem(problemOf(error)); }
     if (!signal.aborted) { loadingNow.current = false; setLoadingMore(false); }
   };
+  const hasSearchOrTag = Boolean(filters.q || filters.tag);
+  const inReviewEmpty = !hasSearchOrTag && filters.status === DEFAULT_STATUS;
+  const allPagesEmpty = !hasSearchOrTag && !filters.project && filters.status === 'all';
   return (
     <>
       <Heading>{t('pages')}</Heading>
@@ -77,19 +107,36 @@ export function Library({ search, me }: { search: string; me: Me }) {
         <div class="filters">
           <SearchBox filters={filters} onSearch={(q) => set({ q })} />
           <Choice label={t('project')} value={filters.project} onChange={(project) => set({ project })} options={[['', t('allProjects')], ...projects.map((p): [string, string] => [p.slug, p.name[lang]])]} />
-          <Choice label={t('status')} value={filters.status} onChange={(status) => set({ status })} options={[['', t('anyStatus')], ...STATUSES.map((s): [string, string] => [s, t(s)])]} />
+          <Choice label={t('status')} value={filters.status} onChange={(status) => set({ status })} options={[['in_review', t('in_review')], ['all', t('anyStatus')], ...STATUSES.filter((s) => s !== 'in_review').map((s): [string, string] => [s, t(s)])]} />
           <TagFilter project={filters.project} value={filters.tag} onChange={(tag) => set({ tag })} />
         </div>
       )}
       <div aria-live="polite">
         {list === null && !problem && <p class="muted">{t('loading')}</p>}
         {problem === 'filter' && <div class="card empty"><p>{t('badFilter')}</p><button class="plain" onClick={() => go('/')}>{t('clear')}</button></div>}
-        {list?.items.length === 0 && (query || projects !== null) && (
+        {list?.items.length === 0 && (urlQuery || projects !== null) && (
           <div class="card empty">
-            <p>{t(query ? 'noMatches' : projects?.length === 0 ? (me.isOwner ? 'noProjectsYet' : 'noProjects') : 'noPages')}</p>
-            {query
-              ? <button class="plain" onClick={() => go('/')}>{t('clear')}</button>
-              : projects?.length === 0 && me.isOwner && <Link class="plain as-button" to="/settings/projects">{t('newProject')}</Link>}
+            {projects?.length === 0 ? (
+              <>
+                <p>{t(me.isOwner ? 'noProjectsYet' : 'noProjects')}</p>
+                {me.isOwner && <Link class="plain as-button" to="/settings/projects">{t('newProject')}</Link>}
+              </>
+            ) : inReviewEmpty ? (
+              <>
+                <p>{t('noInReview')}</p>
+                <div class="row empty-actions">
+                  <button class="plain" onClick={() => set({ status: 'all' })}>{t('showAllPages')}</button>
+                  {filters.project && <button class="plain" onClick={() => go('/')}>{t('clear')}</button>}
+                </div>
+              </>
+            ) : allPagesEmpty ? (
+              <p>{t('noPages')}</p>
+            ) : (
+              <>
+                <p>{t('noMatches')}</p>
+                <button class="plain" onClick={() => go('/')}>{t('clear')}</button>
+              </>
+            )}
           </div>
         )}
       </div>
@@ -129,7 +176,7 @@ function Choice({ label, value, options, onChange }: { label: string; value: str
 /** Pages that match, live while typing. One is opened, or Enter shows all in the list. */
 function SearchBox({ filters, onSearch }: { filters: Filters; onSearch: (q: string) => void }) {
   const t = useText(), { lang } = useSettings(), id = useId(), [text, setText] = useState(filters.q), [found, setFound] = useState<{ key: string; items: PageItem[] } | null>(null), [open, setOpen] = useState(false), [at, setAt] = useState(-1);
-  const box = useRef<HTMLFormElement>(null), { project, status, tag } = filters, now = text.trim(), key = queryOf({ q: now, project, status, tag });
+  const box = useRef<HTMLFormElement>(null), { project, status, tag } = filters, now = text.trim(), key = apiQueryOf({ q: now, project, status, tag });
   const items = found?.key === key ? found.items : null;
   // Back and "Clear filters" change the address, and the field follows it.
   useEffect(() => { setText(filters.q); setFound(null); setAt(-1); }, [filters.q]);

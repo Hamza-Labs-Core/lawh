@@ -65,6 +65,8 @@ const TEXT = {
   versions: ['Versions', 'الإصدارات'],
   more: ['Show more', 'عرض المزيد'],
   noPages: ['No pages here yet.', 'لا توجد صفحات هنا بعد.'],
+  noInReview: ['No pages in review.', 'لا توجد صفحات قيد المراجعة.'],
+  showAllPages: ['Show all pages', 'عرض كل الصفحات'],
   noMatches: ['No pages match these filters.', 'لا توجد صفحات تطابق هذه التصفية.'],
   badFilter: ['A filter in this address isn’t available.', 'أحد خيارات التصفية في هذا العنوان غير متاح.'],
   clear: ['Clear filters', 'مسح التصفية'],

@@ -1,6 +1,6 @@
 import { render } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
-import { call, CallError, type Me } from './api';
+import { useEffect, useId, useRef, useState } from 'preact/hooks';
+import { call, CallError, type Listed, type Me, type ProjectName } from './api';
 import { Failure, go, Link, SettingsProvider, TopBar, useSettings, useText } from './app';
 import { digits } from './i18n';
 import { ApproveDevice, AskDevice } from './screens/Device';
@@ -19,10 +19,14 @@ let linkToken = location.pathname === '/link' ? location.hash.slice(1) : '';
 if (linkToken) history.replaceState(null, '', '/link');
 
 /** Where to go. On a phone it is at the bottom, in reach of a thumb. */
-function Nav({ path }: { path: string }) {
-  const t = useText(), { lang } = useSettings(), [waiting, setWaiting] = useState<{ count: number; more: boolean } | null>(null);
+function Nav({ path, search }: { path: string; search: string }) {
+  const t = useText(), { lang } = useSettings(), menuId = useId();
+  const [waiting, setWaiting] = useState<{ count: number; more: boolean } | null>(null);
+  const [projects, setProjects] = useState<ProjectName[] | null>(null);
+  const [open, setOpen] = useState(false);
+  const drop = useRef<HTMLDivElement>(null), trigger = useRef<HTMLButtonElement>(null);
   // After an answer at once (replacing any older request); on moving around or coming back, reuse a pending one and wait a minute after a reply.
-  const counted = useRef(0), inFlight = useRef<AbortController | null>(null);
+  const counted = useRef(0), inFlight = useRef<AbortController | null>(null), projectsFlight = useRef<AbortController | null>(null);
   const load = (force: boolean) => {
     if (!force && (inFlight.current || Date.now() - counted.current <= 60_000)) return;
     inFlight.current?.abort();
@@ -33,19 +37,79 @@ function Nav({ path }: { path: string }) {
       () => { if (inFlight.current === stop) inFlight.current = null; },
     );
   };
+  const loadProjects = () => {
+    projectsFlight.current?.abort();
+    const stop = new AbortController();
+    projectsFlight.current = stop;
+    call<Listed<ProjectName>>('GET', '/projects', undefined, stop.signal).then(
+      (r) => { if (projectsFlight.current === stop) { projectsFlight.current = null; setProjects(r.items); } },
+      () => { if (projectsFlight.current === stop) projectsFlight.current = null; },
+    );
+  };
   useEffect(() => {
+    loadProjects();
     const onChanged = () => load(true);
+    const onProjects = () => loadProjects();
+    const onRefresh = () => { setOpen(false); load(true); loadProjects(); };
     const onVisible = () => { if (document.visibilityState === 'visible') load(false); };
     addEventListener('lawh:decisions', onChanged);
-    addEventListener('lawh:refresh', onChanged);
+    addEventListener('lawh:projects', onProjects);
+    addEventListener('lawh:refresh', onRefresh);
     document.addEventListener('visibilitychange', onVisible);
-    return () => { inFlight.current?.abort(); inFlight.current = null; removeEventListener('lawh:decisions', onChanged); removeEventListener('lawh:refresh', onChanged); document.removeEventListener('visibilitychange', onVisible); };
+    return () => {
+      inFlight.current?.abort(); inFlight.current = null;
+      projectsFlight.current?.abort(); projectsFlight.current = null;
+      removeEventListener('lawh:decisions', onChanged);
+      removeEventListener('lawh:projects', onProjects);
+      removeEventListener('lawh:refresh', onRefresh);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, []);
   useEffect(() => { load(false); }, [path]);
+  useEffect(() => { setOpen(false); }, [path, search]);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (event: PointerEvent) => { if (!drop.current?.contains(event.target as Node | null)) setOpen(false); };
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') { setOpen(false); trigger.current?.focus(); } };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('pointerdown', onDown); document.removeEventListener('keydown', onKey); };
+  }, [open]);
   const n = waiting ? digits(lang, waiting.count) + (waiting.more ? '+' : '') : '';
+  const isPages = path === '/' || path.startsWith('/p/');
+  const activeProject = path === '/' ? (new URLSearchParams(search).get('project') ?? '') : '';
+  const hasProjects = Boolean(projects && projects.length > 0);
   return (
     <nav class="places" aria-label={t('app')}>
-      <Link to="/" current={path === '/' || path.startsWith('/p/')}>{t('pages')}</Link>
+      <div class="nav-drop" ref={drop}>
+        <button
+          ref={trigger}
+          type="button"
+          class="nav-trigger"
+          aria-expanded={hasProjects ? open : undefined}
+          aria-controls={hasProjects ? menuId : undefined}
+          data-current={isPages || undefined}
+          onClick={() => { if (hasProjects) setOpen((was) => !was); else go('/'); }}
+        >
+          <span>{t('pages')}</span>
+          {hasProjects && (
+            <svg class="nav-caret" viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2.5 4.5 6 8l3.5-3.5" />
+            </svg>
+          )}
+        </button>
+        {hasProjects && (
+          <div id={menuId} class="nav-menu" hidden={!open}>
+            <Link to="/" current={path === '/' && !activeProject}>{t('allProjects')}</Link>
+            <span class="nav-menu-sep" aria-hidden="true" />
+            {projects!.map((p) => (
+              <Link key={p.slug} to={`/?project=${encodeURIComponent(p.slug)}`} current={path === '/' && activeProject === p.slug}>
+                <bdi>{p.name[lang]}</bdi>
+              </Link>
+            ))}
+          </div>
+        )}
+      </div>
       <Link to="/decisions" current={path === '/decisions'}>{t('decisions')}{waiting !== null && waiting.count > 0 && <> <span class="badge">{n}</span></>}</Link>
       <Link to="/comments" current={path === '/comments'}>{t('comments')}</Link>
       <Link to="/settings" current={path.startsWith('/settings')}>{t('settings')}</Link>
@@ -95,7 +159,7 @@ function App() {
     if (path === '/sign-in') go('/', true);
     screen = <Library search={search} me={me} />;
   }
-  return <><TopBar>{typeof me === 'object' && me !== null && me.instance && <Nav path={path} />}</TopBar>{/* A new screen starts over; the link page doesn't depend on who is signed in. */}<main key={path === '/link' ? path : path.startsWith('/settings') && typeof me === 'object' && me ? `/settings ${me.id}` : `${path} ${typeof me === 'object' && me ? me.id : me}`}>{screen}</main></>;
+  return <><TopBar>{typeof me === 'object' && me !== null && me.instance && <Nav path={path} search={search} />}</TopBar>{/* A new screen starts over; the link page doesn't depend on who is signed in. */}<main key={path === '/link' ? path : path.startsWith('/settings') && typeof me === 'object' && me ? `/settings ${me.id}` : `${path} ${typeof me === 'object' && me ? me.id : me}`}>{screen}</main></>;
 }
 
 render(<SettingsProvider><App /></SettingsProvider>, document.getElementById('app')!);

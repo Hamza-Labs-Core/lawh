@@ -92,7 +92,7 @@ test('a manager changes a page’s status, deletes it after a second press, and 
   await dialog.getByRole('button', { name: 'Delete this page' }).click();
   await dialog.getByRole('button', { name: 'Delete: it can be restored for 30 days' }).click();
   await expect(page).toHaveURL(`${APP}/`);
-  await expect(page.getByText('No pages here yet.')).toBeVisible();
+  await expect(page.getByText('No pages in review.')).toBeVisible();
   await page.goto(`${APP}/settings/deleted`);
   await page.getByRole('button', { name: 'Restore' }).click();
   await expect(page.getByText('Restored: Photo storage options')).toBeVisible();
