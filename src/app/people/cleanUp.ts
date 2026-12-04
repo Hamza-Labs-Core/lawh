@@ -7,6 +7,7 @@ export async function cleanUpPeople(env: AppEnv, now = Date.now()): Promise<void
   const inviteCutoff = now - THIRTY_DAYS;
   await env.DB.batch([
     env.DB.prepare('DELETE FROM auth_challenges WHERE expires_at < ?').bind(now),
+    env.DB.prepare('DELETE FROM oidc_requests WHERE expires_at < ?').bind(now),
     env.DB.prepare('DELETE FROM device_approvals WHERE expires_at < ?').bind(now),
     env.DB.prepare('DELETE FROM agent_connects WHERE expires_at < ?').bind(now),
     env.DB.prepare('DELETE FROM project_requests WHERE expires_at < ?').bind(now),

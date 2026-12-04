@@ -22,6 +22,15 @@
     "app": "lawh-app",
     "content": "lawh-content"
   },
+  "oidc": {
+    "issuer": "",
+    "clientId": "",
+    "label": {
+      "en": "",
+      "ar": ""
+    },
+    "clientSecret": false
+  },
   "resources": {
     "accountId": "",
     "database": {

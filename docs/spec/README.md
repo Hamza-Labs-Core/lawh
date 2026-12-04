@@ -17,7 +17,9 @@ Lawh (لوح, a writing tablet) is a private, self-hosted place where agents pub
 
 **Teams.** A person sees the projects their teams have, at a level: viewer, commenter, decider or manager. Off by default. See [teams.md](teams.md).
 
-**Not in v1:** MCP tools, public sign-up, single sign-on, public share links, editing pages in the browser, real-time co-viewing, server-side code in pages, importing from other artifact systems.
+**Optional sign-in with the owner's own OpenID Connect provider** (since 1.8.0, off unless configured): see [security.md](security.md) section 4a and [self-hosting.md](self-hosting.md).
+
+**Not in v1:** MCP tools, public sign-up (a provider never adds anyone), public share links, editing pages in the browser, real-time co-viewing, server-side code in pages, importing from other artifact systems.
 
 ## 2. What exists today
 

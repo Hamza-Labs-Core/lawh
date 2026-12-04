@@ -63,6 +63,18 @@ describe('schema on D1', () => {
     expect(await need()).toBe(1);
   });
 
+  it('a session has exactly one source; a linked sign-in starts one and its end ends it', async () => {
+    await run("INSERT INTO oidc_identities(id,issuer,subject,member_id,created_at,session_id) VALUES('i','https://idp.example.com','sub','o',1,'s')");
+    await run(`INSERT INTO sessions(token_sha256,member_id,label,created_at,last_seen_at,expires_at,identity_id) VALUES('si','o','l',1,1,${SOON},'i')`);
+    await expect(run(`INSERT INTO sessions(token_sha256,member_id,label,created_at,last_seen_at,expires_at,passkey_id,identity_id) VALUES('sx','o','l',1,1,${SOON},'c','i')`)).rejects.toThrow(/CHECK/);
+    await expect(run(`INSERT INTO sessions(token_sha256,member_id,label,created_at,last_seen_at,expires_at) VALUES('sy','o','l',1,1,${SOON})`)).rejects.toThrow(/CHECK/);
+    await expect(run("INSERT INTO oidc_identities(id,issuer,subject,member_id,created_at,session_id) VALUES('j','https://idp.example.com','sub','o',1,'s')")).rejects.toThrow(/UNIQUE/);
+    await run("DELETE FROM oidc_identities WHERE id='i'");
+    expect(await env.DB.prepare("SELECT COUNT(*) n FROM sessions WHERE token_sha256='si'").first('n')).toBe(0);
+    // A passkey session still works after sessions was made again, and the passkey trigger on it still runs.
+    expect(await env.DB.prepare("SELECT COUNT(*) n FROM sessions WHERE token_sha256='s'").first('n')).toBe(1);
+  });
+
   it('searches Arabic and English by prefix', async () => {
     await run(
       "INSERT INTO pages(id,project_id,slug,title,created_by,created_at,updated_at) VALUES('g','p1','s','T','a',1,1)",

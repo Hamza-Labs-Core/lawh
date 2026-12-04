@@ -91,6 +91,22 @@ The page shares a realm with the bridge and can forge any of these, so **no mess
 - Every request reads the session with its member, and the member's level on the project, so a change of level or a removal applies to the next request.
 - A Worker rate limit applies to sign-in, joining, the API per key, and uploads.
 
+## 4a. Signing in with an OpenID Connect provider (optional)
+
+Off unless the owner sets `oidc.issuer` in `lawh.config.json` ([self-hosting.md](self-hosting.md)). While it is off, its routes answer 404, the sign-in screen has no button, and nothing is fetched. It is plain OpenID Connect, so any standard provider works; nothing in the code knows one provider from another.
+
+- **Flow.** Authorization code with PKCE (`S256`), `state` and `nonce`, scope `openid` only. Discovery is `{issuer}/.well-known/openid-configuration`, kept 5 minutes; its `issuer` must equal the configured one exactly, and every endpoint must be https. Lawh is a public client, or a confidential one when the owner adds a client secret (`client_secret_basic`, or `client_secret_post` when the provider lists only that).
+- **The request.** Starting is a POST from the app (the setup, invite or reset token in its body, never in an address). It stores one row for 10 minutes: hashes of the state and of a random value in a cookie, `__Host-lawh-oidc` (`Secure; HttpOnly; SameSite=Lax`, 10 minutes), plus the verifier, the nonce and its purpose: sign in, link to the signed-in person, or join from a link. The provider's redirect to `/app-api/oidc/callback` takes the row with one `DELETE … RETURNING`, so a state works once, and only in the browser that holds the cookie: a code and state from someone else's browser sign no one in here.
+- **The ID token.** It is required. Its signature is checked with the provider's keys (JWKS, kept 5 minutes, fetched again for an unknown `kid`) through WebCrypto, ES256 or RS256 only; `none`, shared-secret algorithms and `crit` are refused. `iss` must be the issuer, `aud` must hold the client id (with `azp` equal to it when there are several, or when present), `exp`, `iat` and `nbf` must hold with 60 seconds of skew (`iat` at most 10 minutes old), and `nonce` must match. The access token is never used.
+- **Who it is.** A sign-in is the issuer and the subject (`sub`), stored in `oidc_identities`, unique. Email and every other claim are ignored, so an address never matches anyone. **A provider never adds a person:** an unknown subject is told to ask the owner for an invite.
+- **Linking.** A member links a provider account from Settings, with a live session (the provider is asked to check who is there again with `prompt=login`); the callback needs the same session in the same browser, and the database checks that the session is live and that person's, as for a passkey. A person can also join, or recover, with the provider from a setup, invite or reset link: the INSERT goes through the same trigger checks as a passkey's and uses the link the same way, removing the person's other passkeys, linked sign-ins and sessions. A passkey made from a link removes the person's linked sign-ins too.
+- **Sessions.** A session has exactly one source: a passkey, a device approval, or a linked sign-in (a CHECK). Unlinking ends the sessions it started. A session made this way is like any other: it can approve a device, connect an agent and answer decisions at the person's level. The `instance` and `teams` switches apply exactly as for a passkey.
+- **The last way in.** Neither the last passkey nor the last linked sign-in of the configured provider can be removed. A linked sign-in of an issuer the copy no longer uses doesn't count.
+- **Removal.** Removing a member deletes their linked sign-ins and requests in the same statement.
+- **Audit.** `identity.link`, `identity.unlink`, and `session.start` with the linked sign-in's id as subject (a passkey sign-in has none).
+
+The provider holds the person's account: whoever controls it, or the provider itself, can sign in as the members linked to it. An owner chooses a provider they trust as much as their passkeys.
+
 ## 5. Agent keys
 
 - Format `lawh_<keyId>_<secret>`, where the secret is 32 random bytes in base64url without padding (43 characters). D1 keeps `HMAC-SHA256(pepper, keyId + ':' + h)`, where `h` is the lowercase hex SHA-256 of those 43 ASCII characters (not of the raw bytes); the pepper is in the Secrets Store. The check is constant time. **Each agent has its own key**, so Lawh knows which agent did what, and one can be revoked without the others.
@@ -154,6 +170,7 @@ Every comment has `authorType` (`person` or `agent`), and a person's comment has
 | A removed member keeps access | Sessions, passkeys, approvals, links, memberships and their agents' keys end in one statement. A content link already opened lasts at most 4 hours |
 | An invite link reaches the wrong person | Once, 3 days, one team, no access before joining; the join shows at once in the team list and the audit log, and can be removed |
 | Someone keeps an invite link to use when its person gets more access | An invited person can't be in a team; the link gives only its own team and level, and only while its maker still could |
+| A sign-in planted from another browser, a replayed or forged ID token | A state works once and only with its browser's cookie; signature, issuer, audience, times and nonce are checked; email is never used |
 | An old owner keeps a way in | Transfer deletes unused links for and by both people, and revokes the moved agents' keys |
 | A comment or decision attached to another project to gain weight there | A foreign key ties it to its page's project; a comment can't be edited |
 | One person decides alone where two must agree | The database counts the people, in the same statement as the answer |

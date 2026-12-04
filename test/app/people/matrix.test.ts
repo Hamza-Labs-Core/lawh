@@ -53,6 +53,10 @@ const MATRIX: MatrixRow[] = [
   { method: 'POST', pattern: '^/app-api/link$', open: true, request: () => ({ path: '/link', body: {} }), expected: [404, 404, 404, 404, 404, 404] },
   { method: 'POST', pattern: '^/app-api/device$', open: true, request: () => ({ path: '/device', body: {} }), expected: [201, 201, 201, 201, 201, 201] },
   { method: 'POST', pattern: '^/app-api/device/claim$', open: true, request: () => ({ path: '/device/claim', body: {} }), expected: [404, 404, 404, 404, 404, 404] },
+  // OpenID Connect sign-in: off unless the copy configures a provider (oidc.test.ts covers it on).
+  { method: 'GET', pattern: '^/app-api/sign-in/methods$', open: true, request: () => ({ path: '/sign-in/methods' }), expected: [200, 200, 200, 200, 200, 200] },
+  { method: 'POST', pattern: '^/app-api/oidc/start$', open: true, request: () => ({ path: '/oidc/start', body: { purpose: 'sign_in' } }), expected: [404, 404, 404, 404, 404, 404] },
+  { method: 'GET', pattern: '^/app-api/oidc/callback$', open: true, request: () => ({ path: '/oidc/callback?state=x&code=y' }), expected: [404, 404, 404, 404, 404, 404] },
 
   // Account & own sessions/passkeys/device approval (any signed-in person)
   { method: 'GET', pattern: '^/app-api/me$', request: () => ({ path: '/me' }), expected: [200, 200, 200, 200, 200, 200] },
@@ -64,6 +68,9 @@ const MATRIX: MatrixRow[] = [
   { method: 'POST', pattern: '^/app-api/passkeys/options$', request: () => ({ path: '/passkeys/options', body: {} }), expected: [200, 200, 200, 200, 200, 200] },
   { method: 'POST', pattern: '^/app-api/passkeys$', request: () => ({ path: '/passkeys', body: {} }), expected: [422, 422, 422, 422, 422, 422] },
   { method: 'DELETE', pattern: '^/app-api/passkeys/([A-Za-z0-9_-]{1,1364})$', request: () => ({ path: '/passkeys/missing-cred' }), expected: [409, 409, 409, 409, 409, 409] },
+  { method: 'GET', pattern: '^/app-api/identities$', request: () => ({ path: '/identities' }), expected: [404, 404, 404, 404, 404, 404] },
+  { method: 'POST', pattern: '^/app-api/identities$', request: () => ({ path: '/identities', body: {} }), expected: [404, 404, 404, 404, 404, 404] },
+  { method: 'DELETE', pattern: '^/app-api/identities/(oid_[0-9A-Z]{26})$', request: () => ({ path: '/identities/oid_01MATRIX000000000000000000' }), expected: [404, 404, 404, 404, 404, 404] },
   { method: 'POST', pattern: '^/app-api/device/look$', request: () => ({ path: '/device/look', body: { code: 'BBBB-CCCC' } }), expected: [404, 404, 404, 404, 404, 404] },
   { method: 'POST', pattern: '^/app-api/device/approve$', request: () => ({ path: '/device/approve', body: { id: 'dev_01', code: 'BBBB-CCCC' } }), expected: [404, 404, 404, 404, 404, 404] },
 

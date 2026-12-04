@@ -17,6 +17,7 @@ import { addWebhook, deleteWebhook, listWebhooks, resendDelivery, updateWebhook 
 import { approveDevice, claimDevice, lookAtDevice, startDevice } from './devices';
 import { connectPersonLive, getPersonLiveTicket } from '../api/live';
 import { addPasskey, addPasskeyOptions, linkOptions, linkRegister, listPasskeys, removePasskey, signIn, signInOptions } from './passkeys';
+import { listIdentities, oidcCallback, signInMethods, startLinking, startOidc, unlinkIdentity } from './oidc';
 import { checkSameOrigin, findPerson, type Person } from './session';
 
 export interface AppContext {
@@ -43,6 +44,9 @@ export const peopleRoutes: PeopleRoute[] = [
   open('POST', '/sign-in', true, signIn),
   open('POST', '/link/options', true, linkOptions),
   open('POST', '/link', true, linkRegister),
+  open('GET', '/sign-in/methods', true, signInMethods),
+  open('POST', '/oidc/start', true, startOidc),
+  open('GET', '/oidc/callback', true, oidcCallback),
   open('POST', '/device', false, startDevice),
   open('POST', '/device/claim', false, claimDevice),
   person('GET', '/me', true, whoAmI),
@@ -54,6 +58,9 @@ export const peopleRoutes: PeopleRoute[] = [
   person('POST', '/passkeys/options', false, addPasskeyOptions),
   person('POST', '/passkeys', false, addPasskey),
   person('DELETE', '/passkeys/([A-Za-z0-9_-]{1,1364})', false, removePasskey),
+  person('GET', '/identities', false, listIdentities),
+  person('POST', '/identities', false, startLinking),
+  person('DELETE', '/identities/(oid_[0-9A-Z]{26})', false, unlinkIdentity),
   person('GET', '/projects', false, listMyProjects),
   person('POST', '/projects', false, addProject),
   person('PATCH', `/projects/${SLUG}`, false, renameProject),

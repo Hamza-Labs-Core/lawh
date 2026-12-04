@@ -1,14 +1,15 @@
 import { browserSupportsWebAuthn, startRegistration } from '@simplewebauthn/browser';
 import { useEffect, useState } from 'preact/hooks';
 import { call, CallError, problemOf } from '../api';
-import { Failure, Fill, Heading, useBusy, useText } from '../app';
+import { Failure, Fill, Heading, useBusy, useSettings, useText } from '../app';
+import { goToProvider, providerName, useProvider } from '../oidc';
 import type { Key } from '../i18n';
 
 interface Offer { challengeId: string; options: Parameters<typeof startRegistration>[0]['optionsJSON']; recovery?: boolean; link: { kind: 'owner' | 'invite' | 'reset'; name: string; team: string | null; level: number | null; inviter: string | null } }
 
 /** Setup, invite and reset links. The token is after the `#`, so it never reaches a server in an address. */
 export function LinkPage({ token, onDone }: { token: string; onDone: (recovery: boolean) => void }) {
-  const t = useText(), [busy, run] = useBusy(), [link, setLink] = useState<Offer['link'] | 'bad' | 'offline' | 'wait' | 'failed' | null>(null), [problem, setProblem] = useState<string | null>(null);
+  const t = useText(), { lang } = useSettings(), provider = useProvider(), [busy, run] = useBusy(), [link, setLink] = useState<Offer['link'] | 'bad' | 'offline' | 'wait' | 'failed' | null>(null), [problem, setProblem] = useState<string | null>(null);
   const fetchOffer = () => call<Offer>('POST', '/link/options', { token });
   const load = async () => {
     setLink(null);
@@ -32,6 +33,13 @@ export function LinkPage({ token, onDone }: { token: string; onDone: (recovery: 
       else if (!(error instanceof Error && error.name === 'NotAllowedError')) setProblem(t(problemOf(error)));
     }
   };
+  // The token goes in the body; the provider sends the browser back to the app, signed in.
+  const withProvider = async () => {
+    setProblem(null);
+    try { await goToProvider('/oidc/start', { purpose: 'join', token }); } catch (error) {
+      if (error instanceof CallError && error.status === 404) setLink('bad'); else setProblem(t(problemOf(error)));
+    }
+  };
   return (
     <section class="card narrow">
       <p class="logo">{t('app')}</p>
@@ -39,7 +47,8 @@ export function LinkPage({ token, onDone }: { token: string; onDone: (recovery: 
       <p>{link.kind === 'invite' ? <Fill text="inviteLink" inviter={link.inviter ?? ''} team={link.team ?? ''} level={t(`level${link.level}` as Key)} /> : t(link.kind === 'owner' ? 'ownerLink' : 'resetLink')}</p>
       {browserSupportsWebAuthn()
         ? <><button class="primary" disabled={busy} onClick={() => run(register)}>{t(link.kind === 'invite' ? 'join' : 'create')}</button><p class="muted">{t('passkeyHelp')}</p></>
-        : <p>{t('noPasskeysHere')}</p>}
+        : !provider && <p>{t('noPasskeysHere')}</p>}
+      {provider && <button class={browserSupportsWebAuthn() ? 'plain wide' : 'primary'} disabled={busy} onClick={() => run(withProvider)}><Fill text="continueWith" name={providerName(provider, lang)} /></button>}
       {problem && <Failure>{problem}</Failure>}
     </section>
   );

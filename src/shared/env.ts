@@ -33,6 +33,14 @@ export interface AppEnv extends SharedEnv {
   /** Device codes typed, for each session. */
   CODE_LIMIT: RateLimit;
   ASSETS: Fetcher;
+  /** Optional sign-in with an OpenID Connect provider. Off unless the issuer is set. */
+  OIDC_ISSUER?: string;
+  OIDC_CLIENT_ID?: string;
+  /** The provider's name on buttons ("Continue with …"), in English and Arabic. */
+  OIDC_LABEL_EN?: string;
+  OIDC_LABEL_AR?: string;
+  /** Only for a confidential client; without it Lawh is a public client (PKCE). */
+  OIDC_CLIENT_SECRET?: SecretsStoreSecret | string;
 }
 
 export type ContentEnv = SharedEnv;

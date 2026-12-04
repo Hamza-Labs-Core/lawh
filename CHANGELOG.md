@@ -2,6 +2,15 @@
 
 All notable changes to Lawh are documented in this file.
 
+## [1.8.0] - 2026-12-03
+
+### Added
+- **Optional sign-in with your own OpenID Connect provider:** a copy's owner can set `oidc` in `lawh.config.json` (issuer, client id, button name in English and Arabic, optional client secret) to offer "Continue with …" next to passkeys. Standard authorization code flow with PKCE (S256), state, nonce and a browser-bound single-use request; the ID token is verified with the provider's keys (ES256 or RS256), and a sign-in is matched only by issuer and subject, never by email. A provider never adds anyone: people link it from Settings, or use it on their invite, setup or reset link. Off, with no visible change, unless configured.
+- Migration `0006_oidc_sign_in.sql`: `oidc_identities` and `oidc_requests`, and `sessions` rebuilt with a third source (a linked sign-in), keeping every existing session. Removing a member, or a reset, removes their linked sign-ins.
+
+### Changed
+- The last passkey can be removed when a linked sign-in of the configured provider remains; the last way to sign in still can't be.
+
 ## [1.7.2] - 2026-12-03
 
 ### Changed

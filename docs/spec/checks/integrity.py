@@ -90,7 +90,9 @@ def people(db):
     """)
 def link(tok, kind, member, by, exp=SOON, to=('t1', 2)): return batch(db, ("INSERT INTO access_links(token_sha256,kind,member_id,created_by,created_at,expires_at,team_id,level) VALUES(?,?,?,?,1,?,?,?)", (tok, kind, member, by, exp, *(to if kind == 'invite' else (None, None)))))
 def passkey(cred, member, lnk=None, sess=None): return batch(db, ("INSERT INTO passkeys(credential_id,member_id,public_key,sign_count,label,created_at,link_id,session_id) VALUES(?,?,x'00',0,'n',1,?,?)", (cred, member, lnk, sess)))
-def session(tok, member, pk=None, approval=None): return batch(db, ("INSERT INTO sessions VALUES(?,?,'l',1,1,?,?,?)", (tok, member, SOON, pk, approval)))
+def session(tok, member, pk=None, approval=None, ident=None): return batch(db, ("INSERT INTO sessions(token_sha256,member_id,label,created_at,last_seen_at,expires_at,passkey_id,approval_id,identity_id) VALUES(?,?,'l',1,1,?,?,?,?)", (tok, member, SOON, pk, approval, ident)))
+def identity(i, member, lnk=None, sess=None, sub=None): return batch(db, ("INSERT INTO oidc_identities(id,issuer,subject,member_id,created_at,link_id,session_id) VALUES(?,'https://idp',?,?,1,?,?)", (i, sub or i, member, lnk, sess)))
+def idents(m): return [r[0] for r in db.execute("SELECT id FROM oidc_identities WHERE member_id=? ORDER BY 1", (m,))]
 def pending(i, exp=SOON): return batch(db, ("INSERT INTO device_approvals(id,code_hmac,secret_sha256,label,created_at,expires_at) VALUES(?,?,'s','l',1,?)", (i, i, exp)))
 def approve(i, member, sess): return batch(db, ("UPDATE device_approvals SET approved_at=1,member_id=?,approver_session=? WHERE id=?", (member, sess, i)))
 def keys(m): return [r[0] for r in db.execute("SELECT credential_id FROM passkeys WHERE member_id=? ORDER BY 1", (m,))]
@@ -152,6 +154,25 @@ check("a reset ends the member's sessions, approvals and challenges", count('ses
 check("a session that ended can't add a passkey", not passkey('bad', 'm', None, 'sm2'))
 check("a session that ended can't approve a device", not approve('wait', 'm', 'sm2'))
 check("a reset leaves other people alone", keys('o') == ['o1'] and keys('x') == ['x1'] and count('sessions', 'o') == 1)
+
+# Linked sign-ins (OpenID Connect): the same sources and the same resets as passkeys.
+check("a sign-in needs exactly one source", not identity('bad', 'm') and not identity('bad', 'o', 'nope') and not session('bad', 'o', 'o1', None, 'nope'))
+check("a session links a sign-in for its own member only", identity('io', 'o', None, 'so') and not identity('bad', 'm', None, 'so'))
+check("an issuer's subject belongs to one member", session('sm3', 'm', 'm3') and not identity('bad', 'm', None, 'sm3', 'io'))
+check("a linked sign-in starts a session for its member only", session('sio', 'o', None, None, 'io') and not session('bad', 'm', None, None, 'io'))
+check("a session has exactly one source", not session('bad', 'o', 'o1', None, 'io'))
+check("a linked sign-in can't move to someone else", not batch(db, "UPDATE oidc_identities SET member_id='m' WHERE id='io'") and not batch(db, "UPDATE oidc_identities SET subject='x' WHERE id='io'") and batch(db, "UPDATE oidc_identities SET last_used_at=9 WHERE id='io'"))
+check("unlinking a sign-in ends its sessions", batch(db, "DELETE FROM oidc_identities WHERE id='io'") and not db.execute("SELECT 1 FROM sessions WHERE token_sha256='sio'").fetchone())
+check("an invite joins with a linked sign-in", link('Ly', 'invite', 'y', 'o') if batch(db, "INSERT INTO members(id,name,created_by,created_at) VALUES('y','Yara','o',1)") else False)
+check("which puts them in the team and uses the link", identity('iy', 'y', 'Ly') and db.execute("SELECT joined_at FROM members WHERE id='y'").fetchone()[0] > 1
+      and db.execute("SELECT level FROM team_members WHERE member_id='y'").fetchone() == (2,) and not identity('bad', 'y', 'Ly', None, 'other') and session('sy', 'y', None, None, 'iy'))
+check("a reset by passkey removes linked sign-ins", identity('im', 'm', None, 'sm3') and link('Lm3', 'reset', 'm', 'o') and passkey('m4', 'm', 'Lm3') and idents('m') == [] and keys('m') == ['m4'])
+check("a reset by linked sign-in removes passkeys and other sign-ins", session('sm4', 'm', 'm4') and identity('im2', 'm', None, 'sm4') and link('Lm4', 'reset', 'm', 'o')
+      and identity('im3', 'm', 'Lm4') and idents('m') == ['im3'] and keys('m') == [] and count('sessions', 'm') == 0)
+check("an expired link adds no sign-in", link('Lold', 'reset', 'r', 'o', OLD) and not identity('bad', 'r', 'Lold'))
+check("removing a member removes their linked sign-ins and requests", batch(db,
+      "INSERT INTO oidc_requests(state_sha256,browser_sha256,purpose,issuer,verifier,nonce,member_id,link_id,created_at,expires_at) VALUES('st','b','join','https://idp','v','n','r','Lold',1,9)",
+      "UPDATE members SET removed_at=5 WHERE id='y'", "UPDATE members SET removed_at=5 WHERE id='r'") and idents('y') == [] and count('oidc_requests', 'r') == 0 and count('sessions', 'y') == 0)
 
 # Teams
 db = fresh(); people(db)

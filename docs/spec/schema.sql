@@ -400,14 +400,16 @@ CREATE TABLE sessions (
   token_sha256 TEXT PRIMARY KEY, member_id TEXT NOT NULL REFERENCES members(id),
   label TEXT NOT NULL, created_at INTEGER NOT NULL,
   last_seen_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
-  -- Exactly one source: a passkey, or an approval from a signed-in device.
+  -- Exactly one source: a passkey, an approval from a signed-in device, or a linked OpenID Connect sign-in.
   passkey_id TEXT REFERENCES passkeys(credential_id) ON DELETE CASCADE,
   approval_id TEXT UNIQUE,
-  CHECK ((passkey_id IS NULL) <> (approval_id IS NULL))
+  identity_id TEXT REFERENCES oidc_identities(id) ON DELETE CASCADE,
+  CHECK ((passkey_id IS NOT NULL) + (approval_id IS NOT NULL) + (identity_id IS NOT NULL) = 1)
 );
 CREATE INDEX sessions_expiry ON sessions(expires_at);
 CREATE INDEX sessions_member ON sessions(member_id);
 CREATE INDEX sessions_passkey ON sessions(passkey_id);
+CREATE INDEX sessions_identity ON sessions(identity_id);
 -- Single use: read and removed by one DELETE … RETURNING. member_id is NULL for a sign-in.
 CREATE TABLE auth_challenges (
   id TEXT PRIMARY KEY, purpose TEXT NOT NULL CHECK (purpose IN ('register','sign_in')),
@@ -417,6 +419,38 @@ CREATE TABLE auth_challenges (
 );
 CREATE INDEX auth_challenges_expiry ON auth_challenges(expires_at);
 CREATE INDEX auth_challenges_member ON auth_challenges(member_id);
+-- Optional sign-in with an OpenID Connect provider the copy's operator configures (off unless OIDC_ISSUER is set).
+-- A linked sign-in is the provider's issuer and subject, nothing else: an email address never matches anyone.
+CREATE TABLE oidc_identities (
+  id TEXT PRIMARY KEY, issuer TEXT NOT NULL, subject TEXT NOT NULL, member_id TEXT NOT NULL REFERENCES members(id),
+  created_at INTEGER NOT NULL, last_used_at INTEGER,
+  -- Where it came from: a link, or a session of the same member. Exactly one when added.
+  link_id TEXT REFERENCES access_links(token_sha256) ON DELETE SET NULL,
+  session_id TEXT REFERENCES sessions(token_sha256) ON DELETE SET NULL,
+  UNIQUE (issuer, subject)
+);
+CREATE INDEX oidc_identities_member ON oidc_identities(member_id);
+CREATE INDEX oidc_identities_link ON oidc_identities(link_id);
+CREATE INDEX oidc_identities_session ON oidc_identities(session_id);
+-- A sign-in under way at the provider. Single use: taken by one DELETE … RETURNING when the provider sends the
+-- browser back, for 10 minutes, and only in the browser that started it (browser_sha256 is its cookie's hash).
+-- 'link' adds a sign-in to the session's own member; 'join' uses a setup, invite or reset link.
+CREATE TABLE oidc_requests (
+  state_sha256 TEXT PRIMARY KEY, browser_sha256 TEXT NOT NULL,
+  purpose TEXT NOT NULL CHECK (purpose IN ('sign_in','link','join')),
+  issuer TEXT NOT NULL, verifier TEXT NOT NULL, nonce TEXT NOT NULL,
+  member_id TEXT REFERENCES members(id),
+  session_id TEXT REFERENCES sessions(token_sha256) ON DELETE CASCADE,
+  link_id TEXT REFERENCES access_links(token_sha256) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+  CHECK ((purpose = 'sign_in') = (member_id IS NULL)),
+  CHECK ((purpose = 'link') = (session_id IS NOT NULL)),
+  CHECK ((purpose = 'join') = (link_id IS NOT NULL))
+);
+CREATE INDEX oidc_requests_expiry ON oidc_requests(expires_at);
+CREATE INDEX oidc_requests_member ON oidc_requests(member_id);
+CREATE INDEX oidc_requests_session ON oidc_requests(session_id);
+CREATE INDEX oidc_requests_link ON oidc_requests(link_id);
 -- Single-use links that let one member register a passkey. 'owner': first setup or recovery, made only by
 -- the command line. 'invite': a person who hasn't joined, with the team and level they get on joining.
 -- 'reset': a member who lost their devices.
@@ -473,9 +507,42 @@ BEGIN
     FROM access_links l WHERE l.token_sha256 = NEW.link_id AND l.kind = 'invite';
   DELETE FROM sessions WHERE member_id = NEW.member_id;
   DELETE FROM passkeys WHERE member_id = NEW.member_id AND credential_id <> NEW.credential_id;
+  DELETE FROM oidc_identities WHERE member_id = NEW.member_id;
+  DELETE FROM oidc_requests WHERE member_id = NEW.member_id;
   DELETE FROM auth_challenges WHERE member_id = NEW.member_id;
   DELETE FROM device_approvals WHERE member_id = NEW.member_id;
 END;
+-- The same rules as a passkey's: from a link that works now (which it then uses, as a passkey would), or from a
+-- live session of the same member. The server writes only the INSERT.
+CREATE TRIGGER oidc_identities_valid BEFORE INSERT ON oidc_identities
+WHEN (NEW.link_id IS NULL) = (NEW.session_id IS NULL)
+  OR (NEW.link_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM access_links l JOIN members m ON m.id = l.member_id
+      WHERE l.token_sha256 = NEW.link_id AND l.member_id = NEW.member_id AND m.removed_at IS NULL
+      AND l.used_at IS NULL AND l.expires_at > unixepoch() * 1000
+      AND CASE l.kind WHEN 'owner' THEN m.role = 'owner' WHEN 'invite' THEN m.role = 'member' AND m.joined_at IS NULL
+          ELSE m.role = 'member' AND m.joined_at IS NOT NULL END))
+  OR (NEW.session_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sessions s
+      WHERE s.token_sha256 = NEW.session_id AND s.member_id = NEW.member_id AND s.expires_at > unixepoch() * 1000))
+BEGIN SELECT RAISE(ABORT, 'identity not allowed'); END;
+CREATE TRIGGER oidc_identities_link_use AFTER INSERT ON oidc_identities WHEN NEW.link_id IS NOT NULL
+BEGIN
+  UPDATE access_links SET used_at = unixepoch() * 1000 WHERE token_sha256 = NEW.link_id;
+  UPDATE members SET joined_at = unixepoch() * 1000 WHERE id = NEW.member_id AND joined_at IS NULL;
+  INSERT INTO team_members(team_id, member_id, level, set_by, set_at)
+    SELECT l.team_id, l.member_id, l.level, l.created_by, unixepoch() * 1000
+    FROM access_links l WHERE l.token_sha256 = NEW.link_id AND l.kind = 'invite';
+  DELETE FROM sessions WHERE member_id = NEW.member_id;
+  DELETE FROM passkeys WHERE member_id = NEW.member_id;
+  DELETE FROM oidc_identities WHERE member_id = NEW.member_id AND id <> NEW.id;
+  DELETE FROM oidc_requests WHERE member_id = NEW.member_id;
+  DELETE FROM auth_challenges WHERE member_id = NEW.member_id;
+  DELETE FROM device_approvals WHERE member_id = NEW.member_id;
+END;
+-- Only the time of last use changes.
+CREATE TRIGGER oidc_identities_fixed BEFORE UPDATE OF id, issuer, subject, member_id, created_at ON oidc_identities
+WHEN NEW.id <> OLD.id OR NEW.issuer <> OLD.issuer OR NEW.subject <> OLD.subject OR NEW.member_id <> OLD.member_id
+  OR NEW.created_at <> OLD.created_at
+BEGIN SELECT RAISE(ABORT, 'identity not allowed'); END;
 -- "Approve from a device that is already signed in". Approving sets member_id from the approver's session.
 CREATE TABLE device_approvals (
   id TEXT PRIMARY KEY, code_hmac TEXT NOT NULL UNIQUE, secret_sha256 TEXT NOT NULL, label TEXT NOT NULL,
@@ -507,6 +574,8 @@ WHEN NOT EXISTS (SELECT 1 FROM members m WHERE m.id = NEW.member_id AND m.joined
       ON s.token_sha256 = a.approver_session AND s.member_id = a.member_id AND s.expires_at > unixepoch() * 1000 WHERE a.id = NEW.approval_id
       AND a.member_id = NEW.member_id AND a.used_at IS NULL
       AND a.expires_at > unixepoch() * 1000))
+  OR (NEW.identity_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM oidc_identities i
+      WHERE i.id = NEW.identity_id AND i.member_id = NEW.member_id))
 BEGIN SELECT RAISE(ABORT, 'session not allowed'); END;
 CREATE TRIGGER sessions_approval_use AFTER INSERT ON sessions WHEN NEW.approval_id IS NOT NULL
 BEGIN UPDATE device_approvals SET used_at = unixepoch() * 1000 WHERE id = NEW.approval_id; END;
@@ -538,6 +607,8 @@ CREATE TRIGGER members_remove AFTER UPDATE OF removed_at ON members WHEN NEW.rem
 BEGIN
   DELETE FROM sessions WHERE member_id = NEW.id;
   DELETE FROM passkeys WHERE member_id = NEW.id;
+  DELETE FROM oidc_identities WHERE member_id = NEW.id;
+  DELETE FROM oidc_requests WHERE member_id = NEW.id;
   DELETE FROM auth_challenges WHERE member_id = NEW.id;
   DELETE FROM device_approvals WHERE member_id = NEW.id;
   DELETE FROM access_links WHERE member_id = NEW.id;

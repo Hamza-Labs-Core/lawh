@@ -29,6 +29,13 @@ export function defaultConfig() {
       app: 'lawh-app',
       content: 'lawh-content',
     },
+    // Optional sign-in with the owner's own OpenID Connect provider. Off while `issuer` is empty.
+    oidc: {
+      issuer: '',
+      clientId: '',
+      label: { en: '', ar: '' },
+      clientSecret: false,
+    },
     resources: {
       accountId: '',
       database: { name: 'lawh', id: '' },
@@ -62,6 +69,7 @@ export function readConfig(root) {
     hosts: { ...base.hosts, ...parsed.hosts },
     secrets: { ...base.secrets, ...parsed.secrets },
     workers: { ...base.workers, ...parsed.workers },
+    oidc: { ...base.oidc, ...parsed.oidc, label: { ...base.oidc.label, ...parsed.oidc?.label } },
     resources: {
       ...base.resources,
       ...parsed.resources,
@@ -120,6 +128,36 @@ export function validateHostPair(appOrigin, contentOrigin, opts = {}) {
   return { app, content };
 }
 
+/** Same rules as the Worker's `checkedIssuer`: https (or local http), exact, an optional plain path, nothing else. */
+export function validateIssuer(raw) {
+  const value = String(raw ?? '').trim();
+  let url;
+  try { url = new URL(value); } catch { throw new Error('oidc.issuer must be an https:// URL.'); }
+  const local = url.protocol === 'http:' && (url.hostname === 'localhost' || url.hostname === '127.0.0.1');
+  const exact = value === url.origin + url.pathname || (url.pathname === '/' && value === url.origin);
+  if (!exact || url.username || url.password || url.search || url.hash || !/^[a-z0-9.-]+$/.test(url.hostname) || !/^(?:\/[A-Za-z0-9._~-]+)*\/?$/.test(url.pathname)
+    || /\/\.{1,2}(?:\/|$)/.test(url.pathname) || (url.protocol !== 'https:' && !local)) {
+    throw new Error('oidc.issuer must be exactly the provider\'s issuer: https://, lowercase host, an optional path, no query or fragment.');
+  }
+  return value;
+}
+
+/** The Worker's OIDC_* vars, or none when the feature is off (no issuer). Throws on a setting the Worker would refuse. */
+export function oidcVars(cfg) {
+  const oidc = cfg.oidc ?? {};
+  if (!String(oidc.issuer ?? '').trim()) return {};
+  const issuer = validateIssuer(oidc.issuer);
+  const clientId = String(oidc.clientId ?? '').trim();
+  if (!/^[\x21-\x7e]{1,255}$/.test(clientId)) throw new Error('oidc.clientId must be 1 to 255 printable characters without spaces.');
+  const vars = { OIDC_ISSUER: issuer, OIDC_CLIENT_ID: clientId };
+  if (oidc.label?.en) vars.OIDC_LABEL_EN = validateDisplayName(oidc.label.en, 'oidc.label.en', 60);
+  if (oidc.label?.ar) vars.OIDC_LABEL_AR = validateDisplayName(oidc.label.ar, 'oidc.label.ar', 60);
+  return vars;
+}
+
+/** The Secrets Store name of the optional client secret. The owner creates it; Lawh never generates or reads it. */
+export const OIDC_SECRET_NAME = 'LAWH_OIDC_CLIENT_SECRET';
+
 export function validateDisplayName(value, label = 'Name', max = 80) {
   const trimmed = String(value ?? '').trim();
   // eslint-disable-next-line no-control-regex
@@ -138,6 +176,7 @@ export function validateProjectSlug(value) {
 }
 
 export function generateAppWranglerConfig(cfg) {
+  const oidc = oidcVars(cfg);
   const config = {
     name: cfg.workers.app,
     account_id: cfg.resources.accountId,
@@ -160,6 +199,7 @@ export function generateAppWranglerConfig(cfg) {
     vars: {
       APP_ORIGIN: cfg.hosts.app,
       CONTENT_ORIGIN: cfg.hosts.content,
+      ...oidc,
     },
     ...(cfg.secrets.backend === 'secrets_store' && cfg.resources.secretsStore.id
       ? {
@@ -168,6 +208,9 @@ export function generateAppWranglerConfig(cfg) {
             { binding: 'CONTENT_KEY', store_id: cfg.resources.secretsStore.id, secret_name: 'LAWH_CONTENT_KEY' },
             { binding: 'WEBHOOK_KEY', store_id: cfg.resources.secretsStore.id, secret_name: 'LAWH_WEBHOOK_KEY' },
             { binding: 'LIVE_KEY', store_id: cfg.resources.secretsStore.id, secret_name: 'LAWH_LIVE_KEY' },
+            ...(oidc.OIDC_ISSUER && cfg.oidc.clientSecret === true
+              ? [{ binding: 'OIDC_CLIENT_SECRET', store_id: cfg.resources.secretsStore.id, secret_name: OIDC_SECRET_NAME }]
+              : []),
           ],
         }
       : {}),

@@ -6,7 +6,7 @@ A copy of Lawh can be used by one person or by several. One person needs nothing
 
 - **One owner** for each copy, the person who set it up. `lawh owner transfer <member>` moves the role in one transaction, to a member who has joined. Both people leave every team, and every unused link made for or by either of them is deleted. The old owner's agents move too and lose their keys, so the new owner makes new ones; an agent whose name the new owner already uses gets its id added. People invited by a deleted link are canceled. The command says all this before it asks for a yes. It is a command, not a screen, because the owner is whoever controls the Cloudflare account.
 - **Members** are invited. There is no sign-up page, no password and no email: Lawh stores a display name and passkeys, and sends no mail.
-- Everyone signs in with a passkey. A session belongs to one member.
+- Everyone signs in with a passkey, or, where the owner configured one, with the copy's own OpenID Connect provider ([security.md](security.md) section 4a). A session belongs to one member.
 
 | What happens | How |
 |---|---|
@@ -81,4 +81,4 @@ Access to a page's files ends when its content link does. Removing a person ends
 
 ## Not in v1
 
-Single sign-on (SAML, OIDC), groups inside teams, access to a single page, assigning a decision to one person, mentions, email notices, several copies sharing people.
+SAML, signing up through a provider (a provider's account only signs in once it is linked to a member), groups inside teams, access to a single page, assigning a decision to one person, mentions, email notices, several copies sharing people.

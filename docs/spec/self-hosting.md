@@ -45,10 +45,33 @@ To use it, the owner tells an agent to connect ([README](README.md) section 3). 
 | Secrets backend | Secrets Store; Worker secrets if the account has no room or access | `lawh.config.json` |
 | Version retention | Keep all | Settings screen |
 | Teams, webhooks, live pings | Off | Settings screen |
+| Sign-in with an OpenID Connect provider | Off | `lawh.config.json` (`oidc`) |
 
 `lawh.config.json` and the generated Wrangler configs are gitignored, so a fork never publishes its owner's hosts or resource ids. The repository holds only `lawh.config.example.json`. It has no account id, host, product name or login from anyone's instance, and a CI check enforces that.
 
 **Hosts.** `workers.dev` is on the Public Suffix List, so two Workers of one account are same-site, as two subdomains of one domain are. The sandbox doesn't rely on the sites being different (security.md section 2). Passkeys belong to the app host: moving to another host needs `lawh owner setup` again, then a reset link for each member.
+
+## Sign in with your own OpenID Connect provider
+
+Optional, and off by default. A copy can also offer "Continue with …" next to passkeys, using any standard OpenID Connect provider the owner already runs or uses. Nobody is added by it: people still join from an invite, and a provider account signs in only once it is linked to a member.
+
+1. Register Lawh with the provider as a web application with the redirect URI `https://APP/app-api/oidc/callback` (your app host), the authorization code grant, and PKCE. A public client needs no secret.
+2. Add to `lawh.config.json`:
+
+   ```json
+   "oidc": {
+     "issuer": "https://auth.example.com",
+     "clientId": "lawh",
+     "label": { "en": "Example", "ar": "مثال" },
+     "clientSecret": false
+   }
+   ```
+
+   `issuer` is exactly the provider's issuer (`https://`, with its path if it has one). `label` is the provider's name on buttons: "Continue with Example", "Link Example"; without it the issuer's host is shown. For a confidential client set `clientSecret` to `true` and store the secret before upgrading: with the Secrets Store, as `LAWH_OIDC_CLIENT_SECRET` in your store (`wrangler secrets-store secret create <store-id> --name LAWH_OIDC_CLIENT_SECRET --scopes workers`); with Worker secrets, `wrangler secret put OIDC_CLIENT_SECRET -c wrangler.app.jsonc`. Lawh never generates, prints or exports it.
+3. Run `lawh upgrade`. It writes `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_LABEL_EN` and `OIDC_LABEL_AR` into the app Worker's vars (the content Worker gets none), and binds `OIDC_CLIENT_SECRET` when asked.
+4. Each person links their provider account in Settings, or uses "Continue with …" on their invite or reset link. Existing passkey users keep everything: linking adds a way in to the same member.
+
+To turn it off, empty `oidc.issuer` and upgrade again: the button and routes go, and linked sign-ins stay in the database unused. Changing the issuer leaves earlier links unused, so people link again.
 
 ## Upgrades
 

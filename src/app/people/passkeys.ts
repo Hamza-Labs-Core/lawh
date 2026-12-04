@@ -7,6 +7,7 @@ import { origins } from '../../shared/origin';
 import { membersAllowed } from '../../shared/switches';
 import { isObject, onlyKeys, readJson } from '../api/body';
 import type { AppContext, SignedIn } from './router';
+import { oidcConfig } from './oidcProvider';
 import { auditStatement, deviceLabel, newSession, sessionCookie } from './session';
 
 const FIVE_MINUTES = 300_000;
@@ -71,12 +72,16 @@ export async function signIn(ctx: AppContext): Promise<Response> {
 
 // ---- Registering, from a link
 
-interface Link { kind: 'owner' | 'invite' | 'reset'; member_id: string; name: string; joined_at: number | null; team: string | null; level: number | null; inviter: string | null; hash: string }
+export interface Link { kind: 'owner' | 'invite' | 'reset'; member_id: string; name: string; joined_at: number | null; team: string | null; level: number | null; inviter: string | null; hash: string }
 
 /** A link that works now. Its token is in the body, never in an address that reaches the server. */
-async function findLink(env: AppEnv, token: unknown): Promise<Link> {
+export async function findLink(env: AppEnv, token: unknown): Promise<Link> {
   if (typeof token !== 'string' || !TOKEN.test(token)) throw notFound();
-  const hash = await sha256Hex(token);
+  return linkByHash(env, await sha256Hex(token));
+}
+
+/** The same, by the token's SHA-256, as stored. */
+export async function linkByHash(env: AppEnv, hash: string): Promise<Link> {
   const link = await env.DB.prepare(
     `SELECT l.kind, l.member_id, m.name, m.joined_at, t.name team, l.level, c.name inviter FROM access_links l JOIN members m ON m.id = l.member_id AND m.removed_at IS NULL
      LEFT JOIN teams t ON t.id = l.team_id LEFT JOIN members c ON c.id = l.created_by
@@ -92,7 +97,7 @@ export async function linkOptions(ctx: AppContext): Promise<Response> {
   onlyKeys(body, ['token']);
   const link = await findLink(ctx.env, body.token);
   const options = await registrationOptions(ctx.env, link.member_id, link.name, []);
-  const recovery = link.kind === 'reset' || (link.kind === 'owner' && link.joined_at !== null);
+  const recovery = isRecovery(link);
   return Response.json({
     challengeId: await saveChallenge(ctx.env, 'register', link.member_id, options.challenge), options, recovery,
     link: { kind: link.kind, name: link.name, team: link.team, level: link.level, inviter: link.inviter },
@@ -106,10 +111,7 @@ export async function linkRegister(ctx: AppContext): Promise<Response> {
   const credential = await verifyRegistration(ctx, body, link.member_id);
   const session = await newSession(env, ctx.request, link.member_id, { passkeyId: credential.id });
   try {
-    // Re-check the `instance` and `teams` switches atomically inside the write batch so an in-flight invite or reset cannot finish after teams turns off.
-    const switchGuard = link.kind === 'owner'
-      ? []
-      : [env.DB.prepare("SELECT CASE WHEN (SELECT COUNT(*) FROM settings WHERE key IN ('instance','teams') AND value_json = 'true') = 2 THEN 1 ELSE json('feature_off') END")];
+    const switchGuard = linkSwitchGuard(env, link);
     // The link is used by the INSERT itself; a second use, an expired link or a removed person refuses it.
     await env.DB.batch([
       ...switchGuard,
@@ -126,6 +128,17 @@ export async function linkRegister(ctx: AppContext): Promise<Response> {
   }
   return new Response(null, { status: 204, headers: { 'Set-Cookie': sessionCookie(env, session.token) } });
 }
+
+/**
+ * Re-checks the `instance` and `teams` switches atomically inside the write batch, so an in-flight invite or reset
+ * can't finish after teams turns off. It fails with "malformed JSON".
+ */
+export const linkSwitchGuard = (env: AppEnv, link: Link): D1PreparedStatement[] => link.kind === 'owner'
+  ? []
+  : [env.DB.prepare("SELECT CASE WHEN (SELECT COUNT(*) FROM settings WHERE key IN ('instance','teams') AND value_json = 'true') = 2 THEN 1 ELSE json('feature_off') END")];
+
+/** A setup or reset link for someone who already joined: using it removes their other ways in. */
+export const isRecovery = (link: Link): boolean => link.kind === 'reset' || (link.kind === 'owner' && link.joined_at !== null);
 
 // ---- A person's own passkeys
 
@@ -179,12 +192,14 @@ export async function addPasskey(ctx: SignedIn): Promise<Response> {
   return new Response(null, { status: 204 });
 }
 
-/** Removing a passkey also ends the sessions it started. The last one stays. */
+/** Removing a passkey also ends the sessions it started. The last way to sign in stays: a passkey, or a linked sign-in of the provider configured now. */
 export async function removePasskey(ctx: SignedIn): Promise<Response> {
-  const { env, person } = ctx;
-  const gone = await env.DB.prepare('DELETE FROM passkeys WHERE credential_id = ? AND member_id = ? AND EXISTS (SELECT 1 FROM passkeys o WHERE o.member_id = ? AND o.credential_id <> ?) RETURNING credential_id')
-    .bind(ctx.params[0]!, person.memberId, person.memberId, ctx.params[0]!).first();
-  if (!gone) throw new ApiError('conflict', 'The last passkey can\'t be removed.');
+  const { env, person } = ctx, id = ctx.params[0]!;
+  const gone = await env.DB.prepare(
+    `DELETE FROM passkeys WHERE credential_id = ? AND member_id = ? AND (EXISTS (SELECT 1 FROM passkeys o WHERE o.member_id = ? AND o.credential_id <> ?)
+     OR EXISTS (SELECT 1 FROM oidc_identities i WHERE i.member_id = ? AND i.issuer = ?)) RETURNING credential_id`,
+  ).bind(id, person.memberId, person.memberId, id, person.memberId, oidcConfig(env)?.issuer ?? '').first();
+  if (!gone) throw new ApiError('conflict', 'The last way to sign in can\'t be removed.');
   await auditStatement(env, person.memberId, 'passkey.remove', null).run();
   return new Response(null, { status: 204 });
 }

@@ -23,7 +23,7 @@ export function sessionCookie(env: AppEnv, token: string, maxAge = LIFE / 1000):
   return `${cookieName(env)}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${Math.floor(maxAge)}${secure}`;
 }
 
-function readCookie(request: Request, name: string): string | null {
+export function readCookie(request: Request, name: string): string | null {
   for (const part of (request.headers.get('Cookie') ?? '').split(';')) {
     const at = part.indexOf('=');
     if (at !== -1 && part.slice(0, at).trim() === name) return part.slice(at + 1).trim();
@@ -40,10 +40,11 @@ export function deviceLabel(request: Request): string {
 }
 
 /** A new session's token and the row that makes it valid. The row is refused unless its source allows it. */
-export async function newSession(env: AppEnv, request: Request, memberId: string, source: { passkeyId: string } | { approvalId: string }): Promise<{ token: string; sessionId: string; statement: D1PreparedStatement }> {
+export async function newSession(env: AppEnv, request: Request, memberId: string, source: { passkeyId: string } | { approvalId: string } | { identityId: string }): Promise<{ token: string; sessionId: string; statement: D1PreparedStatement }> {
   const token = randomToken(), sessionId = await sha256Hex(token), now = Date.now();
-  const statement = env.DB.prepare('INSERT INTO sessions(token_sha256, member_id, label, created_at, last_seen_at, expires_at, passkey_id, approval_id) VALUES(?,?,?,?,?,?,?,?)')
-    .bind(sessionId, memberId, deviceLabel(request), now, now, now + IDLE, 'passkeyId' in source ? source.passkeyId : null, 'approvalId' in source ? source.approvalId : null);
+  const statement = env.DB.prepare('INSERT INTO sessions(token_sha256, member_id, label, created_at, last_seen_at, expires_at, passkey_id, approval_id, identity_id) VALUES(?,?,?,?,?,?,?,?,?)')
+    .bind(sessionId, memberId, deviceLabel(request), now, now, now + IDLE, 'passkeyId' in source ? source.passkeyId : null, 'approvalId' in source ? source.approvalId : null,
+      'identityId' in source ? source.identityId : null);
   return { token, sessionId, statement };
 }
 

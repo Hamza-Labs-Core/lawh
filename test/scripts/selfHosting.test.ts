@@ -530,6 +530,8 @@ describe('S15 self-hosting lifecycle (init, upgrade, rollback, destroy)', () => 
     expect(appWrangler.migrations).toEqual([{ tag: 'v1', new_sqlite_classes: ['LiveProject'] }]);
     expect(appWrangler.secrets_store_secrets).toHaveLength(4);
     expect(contentWrangler.secrets_store_secrets).toHaveLength(1);
+    // OpenID Connect sign-in stays off: no vars, no secret binding.
+    expect(Object.keys(appWrangler.vars)).toEqual(['APP_ORIGIN', 'CONTENT_ORIGIN']);
 
     // Seed 5 R2 objects (so r2PageSize=2 tests multi-page result_info pagination during destroy!) + 1 blob row.
     const dbEntry = mock.state.d1.get(initRes.config.resources.database.id)!;
