@@ -584,7 +584,7 @@ function Projects({ me }: { me: Me }) {
   };
   return (
     <>
-      <ProjectForm me={me} onSave={async (slug, payload) => { const made = await call<ProjectName>('POST', '/projects', { slug, ...payload }); itemEpoch.current[slug] = ++seq.current; set((now) => now && { ...now, items: [...now.items, made] }); }} />
+      <ProjectForm me={me} onSave={async (slug, payload) => { const made = await call<ProjectName>('POST', '/projects', { slug, ...payload }); itemEpoch.current[slug] = ++seq.current; set((now) => now && { ...now, items: [...now.items, made] }); dispatchEvent(new Event('lawh:projects')); }} />
       <ul class="grid wide-cards">
         {data.items.map((p) => (
           <li key={p.slug}>
@@ -597,6 +597,7 @@ function Projects({ me }: { me: Me }) {
                 const next = await call<ProjectName>('PATCH', `/projects/${slug}`, payload);
                 itemEpoch.current[slug] = ++seq.current;
                 set((now) => now && { ...now, items: now.items.map((o) => (o.slug === slug ? { ...o, ...next } : o)) });
+                dispatchEvent(new Event('lawh:projects'));
               }}
             />
           </li>

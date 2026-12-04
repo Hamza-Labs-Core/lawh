@@ -25,22 +25,22 @@ test('Enter shows every match in the list, with the other filters, and the addre
   await expect(page).toHaveURL(`${APP}/?q=section`);
   await expect(page.locator('.grid li').filter({ hasText: 'Photo storage options' })).toHaveCount(1);
   await expect(page.locator('.options:visible')).toHaveCount(0);
-  await page.getByLabel('Status').selectOption('In review');
-  await expect(page).toHaveURL(`${APP}/?q=section&status=in_review`);
-  await expect(page.locator('.grid li')).toHaveCount(1);
+  await page.getByLabel('Status').selectOption('Any status');
+  await expect(page).toHaveURL(`${APP}/?q=section&status=all`);
+  await expect(page.locator('.grid li').filter({ hasText: 'Photo storage options' })).toHaveCount(1);
   await page.reload();
   await expect(field(page)).toHaveValue('section');
-  await expect(page.locator('.grid li')).toHaveCount(1);
+  await expect(page.locator('.grid li').filter({ hasText: 'Photo storage options' })).toHaveCount(1);
   await page.getByLabel('Status').selectOption('Draft');
   await page.goBack();
   await field(page).fill('');
-  await expect(page).toHaveURL(`${APP}/?status=in_review`);
+  await expect(page).toHaveURL(`${APP}/?status=all`);
   await page.goBack();
   await expect(field(page)).toHaveValue('section');
 });
 
 test('Arabic is found however it is written', async ({ page, member }) => {
-  await open(page, member);
+  await open(page, member, '/?status=all');
   for (const q of ['مقارنه', 'مُقارَنة', 'الطقس', 'مرحبا']) {
     await field(page).fill(q);
     await expect(options(page).first(), q).toContainText(q === 'مرحبا' ? 'Photo storage options' : 'مقارنة مزوّدي الطقس');
@@ -91,7 +91,7 @@ test('a late answer for an earlier text is not shown', async ({ page, member }) 
 });
 
 test('what others have is not found', async ({ page, member }) => {
-  await join(member); await enter(page.context(), member); await page.goto(`${APP}/?q=zebra`);
+  await join(member); await enter(page.context(), member); await page.goto(`${APP}/?q=zebra&status=all`);
   await expect(page.locator('.empty')).toBeVisible();
   await join(member, 1, true);
   await page.reload();

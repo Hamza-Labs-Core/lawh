@@ -2,7 +2,7 @@
 
 A private, self-hosted reading room where AI agents publish self-contained HTML pages (design documents, research, review galleries, dashboards), and people read them, comment, and record decisions. Any agent (Claude, Codex, Gemini, Kimi, GLM, or a script), any project, any device with a browser.
 
-**Website & Quickstart:** [hamza-labs-core.github.io/lawh](https://hamza-labs-core.github.io/lawh/) · **Latest release:** v1.8.0 · See the [spec](docs/spec/README.md) and [CHANGELOG.md](CHANGELOG.md).
+**Website & Quickstart:** [hamza-labs-core.github.io/lawh](https://hamza-labs-core.github.io/lawh/) · **Latest release:** v1.8.1 · See the [spec](docs/spec/README.md) and [CHANGELOG.md](CHANGELOG.md).
 
 You run your own copy in your own Cloudflare account (Workers, D1, R2, Queues, Durable Objects). Copies do not know about each other and nothing reports back.
 
