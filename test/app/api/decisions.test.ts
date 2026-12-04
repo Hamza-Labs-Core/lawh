@@ -36,11 +36,11 @@ describe('what a page declares', () => {
     expect((await env.DB.prepare('SELECT key FROM decisions ORDER BY position').all()).results).toEqual([{ key: 'storage' }, { key: 'second' }]);
   });
 
-  it('accepts optional section bookmarks on decisions and options, strips #, validates, and updates without marking answered decisions stale', async () => {
-    const opts = [{ id: 'a', label: 'Object storage', section: '#opt-r2' }, { id: 'b', label: 'Database', section: 'opt-db' }];
+  it('accepts an optional section bookmark per decision, strips #, validates, rejects option-level sections, and updates without marking answered decisions stale', async () => {
+    const opts = [{ id: 'a', label: 'Object storage' }, { id: 'b', label: 'Database' }];
     const pageId = await declare([ask('storage', { section: '#cost-breakdown', options: opts })]);
     const [first] = await list(`?page=${pageId}`);
-    expect(first).toMatchObject({ key: 'storage', section: 'cost-breakdown', status: 'open', revision: 1, options: [{ id: 'a', label: 'Object storage', section: 'opt-r2' }, { id: 'b', label: 'Database', section: 'opt-db' }] });
+    expect(first).toMatchObject({ key: 'storage', section: 'cost-breakdown', status: 'open', revision: 1, options: opts });
     await answer('storage', 'a');
     // Moving or clearing a decision's section bookmark keeps an answered decision answered (same revision, not stale).
     await declare([ask('storage', { section: 'pricing-table', options: opts })]);
@@ -48,11 +48,14 @@ describe('what a page declares', () => {
     await declare([ask('storage', { section: '', options: opts })]);
     expect((await list(`?page=${pageId}`))[0]).toMatchObject({ key: 'storage', section: null, status: 'answered', revision: 1 });
     expect(await events('decision.stale')).toEqual([]);
-    // Rejects whitespace, bare '#', or overly long section ids.
+    // Rejects option-level section fields and malformed decision section ids.
+    expect(await code(await start(token, await manifest({ 'index.html': 'v' }, { baseVersion: version, page: {}, decisions: [ask('bad', { options: [{ id: 'a', label: 'A', section: 'opt-a' }, { id: 'b', label: 'B' }] })] })))).toEqual([422, 'invalid']);
     for (const bad of ['#', 'has space', 'x'.repeat(201), 42]) {
       expect(await code(await start(token, await manifest({ 'index.html': 'v' }, { baseVersion: version, page: {}, decisions: [ask('bad', { section: bad })] }))), String(bad)).toEqual([422, 'invalid']);
-      expect(await code(await start(token, await manifest({ 'index.html': 'v' }, { baseVersion: version, page: {}, decisions: [ask('bad', { options: [{ id: 'a', label: 'A', section: bad }, { id: 'b', label: 'B' }] })] }))), `opt:${String(bad)}`).toEqual([422, 'invalid']);
     }
+    // Legacy rows containing an option.section key are stripped when read.
+    await sql(`UPDATE decision_revisions SET options_json='[{"id":"a","label":"Object storage","section":"legacy"},{"id":"b","label":"Database"}]'`);
+    expect((await list(`?page=${pageId}`))[0]).toMatchObject({ options: opts });
   });
 
   it('the same wording changes nothing but the order', async () => {

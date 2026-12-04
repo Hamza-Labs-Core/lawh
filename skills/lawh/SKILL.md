@@ -86,13 +86,13 @@ Published pages run inside a strict opaque-origin sandbox (`<iframe sandbox="all
        "question": "Where should uploaded photos live?",
        "context": "Compare monthly cost and operational complexity.",
        "options": [
-         { "id": "r2", "label": "Object storage", "detail": "Zero egress fees.", "cost": "~$2/month", "section": "option-r2" },
-         { "id": "db", "label": "Database blobs", "cost": "~$30/month", "section": "option-db" }
+         { "id": "r2", "label": "Object storage", "detail": "Zero egress fees.", "cost": "~$2/month" },
+         { "id": "db", "label": "Database blobs", "cost": "~$30/month" }
        ]
      }
    ]
    ```
-   Put the recommended option first. Set optional `"section"` on a decision (or on individual options) to an HTML element `id` in your page so Lawh renders jump-to-bookmark links both beside the page and in the Decisions inbox (headings whose `id` matches a decision's `key` also auto-link). Keep `key` stable across versions; changing wording or options after an answer marks the decision `stale` and asks people again while preserving history (updating a decision's `section` bookmark alone does not mark it `stale`).
+   Put the recommended option first. Set optional `"section"` on each decision to an HTML element `id` in your page so Lawh renders a single jump-to-bookmark link for that question both beside the page and in the Decisions inbox (headings whose `id` matches a decision's `key` also auto-link). Keep `key` stable across versions; changing wording or options after an answer marks the decision `stale` and asks people again while preserving history (updating a decision's `section` bookmark alone does not mark it `stale`).
 7. **Full-size pictures & charts.** Standard `<img>`, inline `<svg>`, and `<canvas>` elements (at least 64×64 px, not inside links/buttons) open automatically in Lawh's full-size zoomable viewer when clicked.
 8. **Use `status: "in_review"`** when a page is ready for people's decisions, and leave `status: "draft"` while iterating.
 

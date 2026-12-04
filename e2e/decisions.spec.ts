@@ -45,7 +45,7 @@ test('beside the page: nothing is chosen in advance, the first option is recomme
   await expect(first.locator('.given')).toContainText('You');
 });
 
-test('decisions and options link to bookmarks in the page, both beside the page and from the decisions inbox', async ({ page, member, ask }) => {
+test('decisions link to bookmarks in the page, both beside the page and from the decisions inbox', async ({ page, member, ask }) => {
   await wide(page);
   const asked = await ask([
     {
@@ -53,7 +53,7 @@ test('decisions and options link to bookmarks in the page, both beside the page 
       section: 'constructor',
       question: 'Where should photos be stored?',
       options: [
-        { id: 'a', label: 'Object storage', section: 'own' },
+        { id: 'a', label: 'Object storage' },
         { id: 'b', label: 'Database blobs' },
       ],
     },
@@ -68,24 +68,19 @@ test('decisions and options link to bookmarks in the page, both beside the page 
   const first = card(page, 'Where should photos be stored?');
   const second = card(page, 'Keep this heading?');
 
-  // Decision bookmark resolves to the heading title, stays on one inline flow, and key-matched decision auto-links too.
+  // Each decision gets at most one bookmark pill, resolving to the heading title, and key-matched decisions auto-link too.
   const firstBookmark = first.getByRole('button', { name: /Jump to: Built in/ });
   await expect(firstBookmark).toBeVisible();
+  await expect(first.locator('.bookmark')).toHaveCount(1);
   expect(await firstBookmark.evaluate((el) => el.children.length === 2 && el.children[1]!.textContent === 'Jump to: Built in')).toBe(true);
-  await expect(first.getByRole('button', { name: /Jump to: Own id/ })).toBeVisible();
   await expect(second.getByRole('button', { name: /Jump to: Own id/ })).toBeVisible();
+  await expect(second.locator('.bookmark')).toHaveCount(1);
 
   // Scroll away, then click the decision's bookmark button to jump and highlight it.
   await frame.locator('body').evaluate(() => scrollTo(0, 2500));
-  await first.getByRole('button', { name: /Jump to: Built in/ }).click();
+  await firstBookmark.click();
   await expect.poll(() => frame.locator('#constructor').evaluate((h) => { const top = h.getBoundingClientRect().top; return top >= -1 && top < innerHeight; })).toBe(true);
   await expect(frame.locator('#constructor')).toHaveAttribute('data-lawh-target', '');
-
-  // Option bookmark jumps without toggling the radio input.
-  await frame.locator('body').evaluate(() => scrollTo(0, 2500));
-  await first.getByRole('button', { name: /Jump to: Own id/ }).click();
-  await expect.poll(() => frame.locator('#own').evaluate((h) => { const top = h.getBoundingClientRect().top; return top >= -1 && top < innerHeight; })).toBe(true);
-  await expect(first.getByRole('radio', { checked: true })).toHaveCount(0);
 
   // From the Decisions inbox, the bookmark link opens the page with #bookmark and scrolls straight there.
   await page.goto(`${APP}/decisions`);

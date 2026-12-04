@@ -34,7 +34,7 @@ export function relatedDecision(items: readonly Decision[], anchors: readonly st
   if (active.length === 0) return null;
   const pick = (matches: Decision[]) => matches.find(toAnswer) ?? matches[0] ?? null;
   for (const id of anchors) {
-    const direct = pick(active.filter((d) => d.section === id || d.options.some((o) => o.section === id)));
+    const direct = pick(active.filter((d) => d.section === id));
     if (direct) return direct;
   }
   for (const id of anchors) {
@@ -114,8 +114,7 @@ export function DecisionCard({ decision, answerers, me, level, outline, onGoTo, 
     : outline?.find((s) => s.id === decision.key || s.id === `s-${decision.key}`) ?? null;
   const sectionId = decision.section ?? matchedSection?.id ?? null;
   const pageBase = `/p/${decision.project}/${decision.page.slug}`;
-  const bookmarkLink = (targetId: string, title: string, extraClass = '') => {
-    const cls = extraClass ? `bookmark ${extraClass}` : 'bookmark';
+  const bookmarkLink = (targetId: string, title: string) => {
     const content = (
       <>
         <svg class="bookmark-icon" viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -125,8 +124,8 @@ export function DecisionCard({ decision, answerers, me, level, outline, onGoTo, 
       </>
     );
     return onGoTo
-      ? <button type="button" class={cls} onClick={() => onGoTo(targetId)}>{content}</button>
-      : <Link class={cls} to={`${pageBase}#${encodeURIComponent(targetId)}`}>{content}</Link>;
+      ? <button type="button" class="bookmark" onClick={() => onGoTo(targetId)}>{content}</button>
+      : <Link class="bookmark" to={`${pageBase}#${encodeURIComponent(targetId)}`}>{content}</Link>;
   };
   return (
     <div class="decision" ref={card} tabIndex={-1} data-status={decision.status}>
@@ -148,10 +147,8 @@ export function DecisionCard({ decision, answerers, me, level, outline, onGoTo, 
           <fieldset class="opts" aria-labelledby={`${id}-q`}>
             {decision.options.map((option, i) => {
               const chose = decision.agreement.filter((a) => a.optionId === option.id);
-              const optSection = option.section ?? null;
-              const optMatch = optSection ? outline?.find((s) => s.id === optSection) ?? null : null;
-              const labelEl = (
-                <label key={optSection ? undefined : option.id} class={form ? 'opt' : 'opt fixed'}>
+              return (
+                <label key={option.id} class={form ? 'opt' : 'opt fixed'}>
                   {form && <input type="radio" name={id} value={option.id} checked={draft.option === option.id} disabled={busy} onChange={() => write({ option: option.id })} />}
                   <span>
                     <strong><bdi dir="auto" lang={decision.page.lang}>{option.label}</bdi></strong>{i === 0 && <> <span class="badge">{t('recommended')}</span></>}
@@ -161,12 +158,6 @@ export function DecisionCard({ decision, answerers, me, level, outline, onGoTo, 
                   </span>
                 </label>
               );
-              return optSection ? (
-                <div key={option.id} class="opt-wrap">
-                  {labelEl}
-                  {bookmarkLink(optSection, optMatch ? optMatch.title : `#${optSection}`, 'opt-bookmark')}
-                </div>
-              ) : labelEl;
             })}
           </fieldset>
         )}

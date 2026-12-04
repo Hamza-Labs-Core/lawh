@@ -2,6 +2,11 @@
 
 All notable changes to Lawh are documented in this file.
 
+## [1.7.2] - 2026-12-03
+
+### Changed
+- **Per-question bookmarks only:** Removed per-choice (`option.section`) bookmark links from the UI, API schema (`Option`), and `SKILL.md` so each decision renders at most one bookmark jump pill. Legacy stored revisions with `option.section` are automatically stripped on read.
+
 ## [1.7.1] - 2026-12-03
 
 ### Improved
