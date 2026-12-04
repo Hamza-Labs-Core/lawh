@@ -912,7 +912,7 @@ function ConfirmDialog({ title, message, confirmLabel, busy, returnTo, onConfirm
 }
 
 function Data({ onChange }: { onChange: () => void }) {
-  const t = useText(), { lang } = useSettings(), id = useId(), { data, problem, load, set } = useLoad<{ retention: number | null; webhooks: boolean; webhookHosts: string[]; teams: boolean; live: boolean }>('/settings'), [busy, run] = useBusy(), [failed, setFailed] = useState<Problem | null>(null), [choice, setChoice] = useState<string | null>(null), [done, setDone] = useState(false);
+  const t = useText(), { lang } = useSettings(), id = useId(), { data, problem, load, set } = useLoad<{ retention: number | null; webhooks: boolean; webhookHosts: string[]; teams: boolean; live: boolean; publicSite?: boolean }>('/settings'), [busy, run] = useBusy(), [failed, setFailed] = useState<Problem | null>(null), [choice, setChoice] = useState<string | null>(null), [done, setDone] = useState(false);
   const [hostsDraft, setHostsDraft] = useState<string | null>(null), [hostsDone, setHostsDone] = useState(false);
   const [teamsOffFrom, setTeamsOffFrom] = useState<HTMLElement | null>(null);
   const [parts, setParts] = useState<{ after: string; last: string; files: number; bytes: number }[] | null>(null);
@@ -960,6 +960,17 @@ function Data({ onChange }: { onChange: () => void }) {
         {value !== now && fewer && <p class="failure">{t('retentionWarn')}</p>}
         <div aria-live="polite">{done && <p class="done">{t('saved')}</p>}</div>
         <button class="primary" disabled={busy || value === now} onClick={() => act(async () => { const next = await call<{ retention: number | null }>('PUT', '/settings/retention', { keep: value === '' ? null : Number(value) }); set((cur) => cur && { ...cur, retention: next.retention }); setChoice(null); setDone(true); })}>{t('save')}</button>
+      </section>
+      <section class="card form">
+        <h2>{t('publicSite')}</h2>
+        <p class="muted">{t('publicSiteHelp')}</p>
+        <p>{t(data.publicSite ? 'publicSiteOn' : 'publicSiteOff')}</p>
+        <button class="plain wide" disabled={busy} onClick={() => act(async () => {
+          const next = await call<{ publicSite: boolean }>('PUT', '/switches/public-site', { on: !data.publicSite });
+          set((cur) => cur && { ...cur, publicSite: next.publicSite });
+          onChange();
+        })}>{t(data.publicSite ? 'turnPublicSiteOff' : 'turnPublicSiteOn')}</button>
+        {data.publicSite && <a class="plain as-button" href="/?public=1" target="_blank" rel="noopener noreferrer">{t('previewPublicSite')}</a>}
       </section>
       <section class="card form">
         <h2>{t('livePings')}</h2>

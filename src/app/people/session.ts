@@ -47,6 +47,12 @@ export async function newSession(env: AppEnv, request: Request, memberId: string
   return { token, sessionId, statement };
 }
 
+/** True when the request carries a syntactically valid session cookie (no DB round trip). */
+export function hasSessionCookie(request: Request, env: AppEnv): boolean {
+  const token = readCookie(request, cookieName(env));
+  return Boolean(token && /^[A-Za-z0-9_-]{43}$/.test(token));
+}
+
 /** The person behind a request, or null. While `teams` or the instance is off, only the owner is anyone. */
 export async function findPerson(request: Request, env: AppEnv, ctx: ExecutionContext): Promise<Person | null> {
   const token = readCookie(request, cookieName(env));

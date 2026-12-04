@@ -83,7 +83,7 @@ function App() {
   if (path === '/link') screen = <LinkPage token={linkToken} onDone={(recovery) => arrive(recovery ? '/settings/agents?reset=1' : '/')} />;
   else if (me === null) screen = <section class="card narrow"><p class="muted">{t('loading')}</p></section>;
   else if (me === 'failed') screen = <section class="card narrow"><Failure>{t('offline')}</Failure><button class="plain wide" onClick={() => { setMe(null); void load(); }}>{t('retry')}</button></section>;
-  else if (me === 'nobody') screen = path === '/device' ? <AskDevice onDone={arrive} /> : <SignIn onDone={() => { setMe(null); void load(); }} />;
+  else if (me === 'nobody') screen = path === '/device' ? <AskDevice onDone={arrive} /> : <SignIn onDone={() => { if (path === '/sign-in') arrive('/'); else { setMe(null); void load(); } }} />;
   else if (path === '/approve') screen = <ApproveDevice onSignedOut={() => { setMe(null); void load(); }} />;
   else if (!me.instance) screen = <Account me={me} onChange={() => void load()} />;
   else if (path === '/connect') screen = <Connect me={me} onSignedOut={() => { setMe(null); void load(); }} />;
@@ -91,7 +91,10 @@ function App() {
   else if (reading) screen = <PageView project={reading[1]!} slug={reading[2]!} search={search} hash={place.hash} me={me} />;
   else if (path === '/comments') screen = <Comments me={me} />;
   else if (path === '/decisions') screen = <Decisions search={search} me={me} />;
-  else screen = <Library search={search} me={me} />;
+  else {
+    if (path === '/sign-in') go('/', true);
+    screen = <Library search={search} me={me} />;
+  }
   return <><TopBar>{typeof me === 'object' && me !== null && me.instance && <Nav path={path} />}</TopBar>{/* A new screen starts over; the link page doesn't depend on who is signed in. */}<main key={path === '/link' ? path : path.startsWith('/settings') && typeof me === 'object' && me ? `/settings ${me.id}` : `${path} ${typeof me === 'object' && me ? me.id : me}`}>{screen}</main></>;
 }
 

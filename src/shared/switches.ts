@@ -1,4 +1,4 @@
-export type Switch = 'instance' | 'teams' | 'webhooks' | 'live';
+export type Switch = 'instance' | 'teams' | 'webhooks' | 'live' | 'public_site';
 
 /** Everyone but the owner needs both. */
 export async function membersAllowed(db: D1Database): Promise<boolean> {

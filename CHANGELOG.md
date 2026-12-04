@@ -2,6 +2,14 @@
 
 All notable changes to Lawh are documented in this file.
 
+## [1.8.0] - 2026-12-04
+
+### Added
+- **Opt-in public Worker landing page with full SEO (`Settings → Versions and export → Public landing page`):** Off by default so every self-hosted copy stays private and `noindex, nofollow`. When enabled by the owner:
+  - Signed-out visitors at `/` (English) and `/ar/` (Arabic RTL) receive a server-rendered "Host your own private AI artifact vault" landing page with the **Sign in** (`/sign-in`) and **Another device** (`/device`) buttons in the top bar, while signed-in members still open their private library directly at `/`.
+  - Serves full dynamic SEO bound to the copy's own origin: `canonical`, bidirectional `hreflang` (`en`, `ar`, `x-default`), Open Graph & Twitter Cards with a generated 1200×630 PNG social card (`/og.png`), JSON-LD (`WebSite`, `SoftwareApplication`, `HowTo`, `FAQPage`), `/robots.txt`, `/sitemap.xml`, and `/llms.txt` — all under strict CSP (`script-src 'self'; style-src 'self'`).
+  - All private routes (`/p/*`, `/decisions`, `/comments`, `/settings/*`, `/sign-in`, `/device`, `/connect`, `/app-api/*`, `/v1/*`) remain strictly `noindex, nofollow` and auth-gated.
+
 ## [1.7.2] - 2026-12-03
 
 ### Changed

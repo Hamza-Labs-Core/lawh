@@ -1,14 +1,15 @@
 import type { AppEnv } from '../shared/env';
 import { origins } from '../shared/origin';
+import { publicRobotsTag } from './publicSite';
 
 /** Security model, section 4. */
-export const appHeaders = (env: AppEnv): Record<string, string> => ({
+export const appHeaders = (env: AppEnv, response?: Response): Record<string, string> => ({
   'Content-Security-Policy': [
     "default-src 'none'", "script-src 'self'", "style-src 'self'", "img-src 'self'", "connect-src 'self'",
     `frame-src ${origins(env).content}`, "manifest-src 'self'", "worker-src 'self'", "font-src 'self'", "base-uri 'none'",
     "form-action 'self'", "frame-ancestors 'none'",
   ].join('; '),
-  'X-Robots-Tag': 'noindex, nofollow',
+  'X-Robots-Tag': publicRobotsTag(response) ?? 'noindex, nofollow',
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
   'Cross-Origin-Opener-Policy': 'same-origin',

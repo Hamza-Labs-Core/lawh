@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync, readFileSync } from 'node
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { writeOgImage } from './og-image.mjs';
 import { writePwaAssets } from './pwa-assets.mjs';
 
 const escapeHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -45,6 +46,26 @@ export async function buildUi({ root = fileURLToPath(new URL('..', import.meta.u
   const indexHtml = `<!doctype html><html lang="${defaultLang}" dir="${defaultLang === 'ar' ? 'rtl' : 'ltr'}" data-mode="${defaultMode}" data-default-mode="${defaultMode}"${langAttr} data-brand-en="${title}" data-brand-ar="${titleAr}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="dark light"><meta name="theme-color" content="${themeColor}"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="${title}"><meta name="robots" content="noindex"><title>${title}</title><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="/icons/apple-touch-icon.png"><script src="/assets/${firstName}"></script><link rel="stylesheet" href="/assets/${style}"><script type="module" src="/assets/${script}"></script></head><body><div id="app"></div><noscript>${title} needs JavaScript. يحتاج ${titleAr} إلى جافاسكربت.</noscript></body></html>
 `;
+  const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  const siteVersion = typeof pkg.version === 'string' ? pkg.version : '1.8.0';
+  mkdirSync(join(out, 'site'), { recursive: true });
+  let siteCss = readFileSync(join(root, 'src/publicSite/style.css'), 'utf8');
+  if (accent) siteCss += `\n:root,:root[data-mode=light]{--ac:${accent};}\n`;
+  const siteStyleName = `style-${createHash('sha256').update(siteCss).digest('hex').slice(0, 8)}.css`;
+  writeFileSync(join(out, 'site', siteStyleName), siteCss);
+  const siteTheme = readFileSync(join(root, 'src/publicSite/theme.js'));
+  const siteThemeName = `theme-${createHash('sha256').update(siteTheme).digest('hex').slice(0, 8)}.js`;
+  writeFileSync(join(out, 'site', siteThemeName), siteTheme);
+  const siteApp = readFileSync(join(root, 'src/publicSite/app.js'));
+  const siteAppName = `app-${createHash('sha256').update(siteApp).digest('hex').slice(0, 8)}.js`;
+  writeFileSync(join(out, 'site', siteAppName), siteApp);
+  writeFileSync(join(out, 'site', 'meta.json'), JSON.stringify({
+    version: siteVersion,
+    style: `/site/${siteStyleName}`,
+    theme: `/site/${siteThemeName}`,
+    app: `/site/${siteAppName}`,
+  }));
+  writeOgImage(join(out, 'og.png'), instance);
   writePwaAssets(out, [`/assets/${firstName}`, `/assets/${style}`, `/assets/${script}`], indexHtml, instance);
   writeFileSync(join(out, 'index.html'), indexHtml);
 }
