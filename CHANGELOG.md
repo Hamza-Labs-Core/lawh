@@ -2,6 +2,11 @@
 
 All notable changes to Lawh are documented in this file.
 
+## [1.7.1] - 2026-12-03
+
+### Improved
+- **Decision bookmark link design:** Replaced the underlined `§` text link with a clean rounded pill button (`--s2` surface, hairline border with accent hover, crisp inline bookmark icon, muted `Jump to:` prefix, and bold primary-contrast section title) with no stray glyph or broken underlines.
+
 ## [1.7.0] - 2026-12-03
 
 ### Added

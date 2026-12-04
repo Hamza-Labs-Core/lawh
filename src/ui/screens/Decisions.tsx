@@ -115,8 +115,15 @@ export function DecisionCard({ decision, answerers, me, level, outline, onGoTo, 
   const sectionId = decision.section ?? matchedSection?.id ?? null;
   const pageBase = `/p/${decision.project}/${decision.page.slug}`;
   const bookmarkLink = (targetId: string, title: string, extraClass = '') => {
-    const cls = extraClass ? `text bookmark ${extraClass}` : 'text bookmark';
-    const content = <><span aria-hidden="true">§</span><span><Fill text="jumpToSection" title={title} /></span></>;
+    const cls = extraClass ? `bookmark ${extraClass}` : 'bookmark';
+    const content = (
+      <>
+        <svg class="bookmark-icon" viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 2.5h8a1 1 0 0 1 1 1v10l-5-3-5 3v-10a1 1 0 0 1 1-1Z" />
+        </svg>
+        <span class="bookmark-text"><Fill text="jumpToSection" title={title} /></span>
+      </>
+    );
     return onGoTo
       ? <button type="button" class={cls} onClick={() => onGoTo(targetId)}>{content}</button>
       : <Link class={cls} to={`${pageBase}#${encodeURIComponent(targetId)}`}>{content}</Link>;

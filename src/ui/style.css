@@ -118,12 +118,16 @@ dialog.viewer[open]{display:flex;flex-direction:column}
 .decision h2,.decision h3{font-size:18px;margin:0 0 8px}
 .decision+.decision{border-top:1px solid var(--line);margin-top:20px;padding-top:20px}
 .decision p{margin:6px 0}
-.bookmark-row{margin:2px 0 6px}
-.bookmark{display:inline-flex;align-items:baseline;gap:6px;min-height:44px;min-width:44px;padding:10px 0;color:var(--ac);font-size:15px;font-weight:600;text-align:start;text-decoration:underline;text-underline-offset:3px}
+.bookmark-row{margin:10px 0 8px}
+.bookmark{display:inline-flex;align-items:center;gap:8px;max-width:100%;min-height:44px;min-width:44px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--s2);color:var(--tx);font-size:14px;line-height:1.35;text-align:start;text-decoration:none}
+.bookmark:hover{border-color:var(--ac)}
+.bookmark-icon{flex:none;color:var(--ac)}
+.bookmark-text{min-width:0;color:var(--mut)}
+.bookmark-text bdi{color:var(--tx);font-weight:600}
 .lines{white-space:pre-line}
 .opts{border:0;margin:10px 0 0;padding:0;min-width:0;display:grid;gap:8px}
-.opt-wrap{display:grid;gap:2px}
-.opt-bookmark{padding-inline-start:12px;font-size:14px}
+.opt-wrap{display:grid;gap:6px}
+.opt-bookmark{justify-self:start;background:none;padding:6px 10px;font-size:13px}
 .opt{display:flex;gap:12px;align-items:flex-start;padding:12px;border:1px solid var(--line);border-radius:12px;cursor:pointer}
 .opt.fixed{cursor:default}
 .opt:has(:checked){border-color:var(--ac);box-shadow:inset 0 0 0 1px var(--ac)}
