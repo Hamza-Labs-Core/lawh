@@ -42,7 +42,7 @@ function Nav({ path, search }: { path: string; search: string }) {
     const stop = new AbortController();
     projectsFlight.current = stop;
     call<Listed<ProjectName>>('GET', '/projects', undefined, stop.signal).then(
-      (r) => { if (projectsFlight.current === stop) { projectsFlight.current = null; setProjects(r.items); } },
+      (r) => { if (projectsFlight.current === stop) { projectsFlight.current = null; setProjects(r.items); if (r.items.length === 0) setOpen(false); } },
       () => { if (projectsFlight.current === stop) projectsFlight.current = null; },
     );
   };
@@ -89,7 +89,7 @@ function Nav({ path, search }: { path: string; search: string }) {
           aria-expanded={hasProjects ? open : undefined}
           aria-controls={hasProjects ? menuId : undefined}
           data-current={isPages || undefined}
-          onClick={() => { if (hasProjects) setOpen((was) => !was); else go('/'); }}
+          onClick={() => { if (projects === null || projects.length > 0) setOpen((was) => !was); else go('/'); }}
         >
           <span>{t('pages')}</span>
           {hasProjects && (
