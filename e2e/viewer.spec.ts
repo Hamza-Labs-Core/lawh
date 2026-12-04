@@ -160,7 +160,7 @@ test('a hostile page opens nothing by itself, and one that keeps coming back can
   await page.exposeFunction('note', (text: string) => messages.push(text));
   await page.addInitScript(() => { if (self === top) addEventListener('message', (e) => { if (e.data === 'ran') (window as unknown as { note: (t: string) => void }).note('ran'); }); });
   // Through the list, as a person comes: that click is in the app, and doesn't count for the page.
-  await join(member); await enter(page.context(), member); await page.goto(APP);
+  await join(member); await enter(page.context(), member); await page.goto(`${APP}/?status=all`);
   await page.getByRole('link', { name: /media-spam/ }).click();
   await expect(inside(page).getByText('sent', { exact: true })).toBeVisible();
   await page.waitForTimeout(2500);
@@ -248,7 +248,7 @@ test('a person who looks at many pictures is not asked to stop the page, also wh
 
 test('a page that claims the focus and waits cannot keep the Stop button away', async ({ page, member }) => {
   test.setTimeout(90_000);
-  await join(member); await enter(page.context(), member); await page.goto(APP);
+  await join(member); await enter(page.context(), member); await page.goto(`${APP}/?status=all`);
   await page.getByRole('link', { name: /media-focus/ }).click();
   await page.waitForTimeout(800);
   await inside(page).locator('#go').click();
