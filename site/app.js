@@ -312,7 +312,7 @@ let mode = (() => {
 
 let installTab = 'quick';
 let workflowTab = 'connect';
-let latestTag = 'v1.8.1';
+let latestTag = 'v1.8.2';
 
 function t(key) {
   return I18N[lang][key] ?? I18N.en[key] ?? key;
