@@ -1007,11 +1007,23 @@ function Data({ onChange }: { onChange: () => void }) {
       <section class="card form">
         <h2>{t('export')}</h2>
         <p class="muted">{t('exportHelp')}</p>
-        <a class="primary as-button" href="/app-api/export/rows" download>{t('exportRows')}</a>
+        <a class="primary as-button" href="/app-api/export/rows" download onClick={(event) => {
+          event.preventDefault();
+          void act(async () => {
+            const { url } = await call<{ url: string }>('POST', '/export/ticket', { kind: 'rows' });
+            location.assign(url);
+          });
+        }}>{t('exportRows')}</a>
         {parts === null && <button class="plain wide" disabled={busy} onClick={() => act(async () => { setParts((await call<{ parts: typeof parts }>('GET', '/export')).parts); })}>{t('exportFiles')}</button>}
         {parts?.length === 0 && <p class="muted">{t('noFiles')}</p>}
         <ul class="rows">
-          {parts?.map((p, i) => <li key={p.after}><span><Fill text="part" n={digits(lang, i + 1)} total={digits(lang, parts.length)} /> <span class="muted"><Fill text="partSize" files={digits(lang, p.files)} size={digits(lang, (p.bytes / 1_000_000).toFixed(1))} /></span></span><a class="plain as-button" href={`/app-api/export/files?after=${p.after}&last=${p.last}&part=${i + 1}`} download>{t('download')}</a></li>)}
+          {parts?.map((p, i) => <li key={p.after}><span><Fill text="part" n={digits(lang, i + 1)} total={digits(lang, parts.length)} /> <span class="muted"><Fill text="partSize" files={digits(lang, p.files)} size={digits(lang, (p.bytes / 1_000_000).toFixed(1))} /></span></span><a class="plain as-button" href={`/app-api/export/files?after=${p.after}&last=${p.last}&part=${i + 1}`} download onClick={(event) => {
+            event.preventDefault();
+            void act(async () => {
+              const { url } = await call<{ url: string }>('POST', '/export/ticket', { kind: 'files', after: p.after, last: p.last, part: String(i + 1) });
+              location.assign(url);
+            });
+          }}>{t('download')}</a></li>)}
         </ul>
       </section>
       {failed && <Failure>{t(failed)}</Failure>}
