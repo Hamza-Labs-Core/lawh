@@ -453,6 +453,21 @@ describe('the export', () => {
       expect((await api('GET', '/me', { cookie, fetchSite })).status).toBe(fetchSite === null ? 200 : 403);
     }
     expect(await count('audit', "action='export'")).toBe(0);
+
+    // Session-bound download tickets allow browsers omitting Sec-Fetch-Site on download navigations (e.g. WebKit),
+    // while still blocking cross-site Sec-Fetch-Site, wrong scope, and mismatched sessions.
+    const ticketRes = await api('POST', '/export/ticket', { cookie, body: { kind: 'rows' } });
+    expect(ticketRes.status).toBe(201);
+    const { url } = await json(ticketRes) as { url: string };
+    const path = url.replace(/^\/app-api/, '');
+    const ticket = new URL(url, 'http://localhost:8787').searchParams.get('ticket')!;
+    expect(await code(await api('GET', path, { cookie, fetchSite: 'cross-site' }))).toEqual([403, 'forbidden']);
+    expect(await code(await api('GET', `/export/files?after=&last=${'f'.repeat(64)}&part=1&ticket=${ticket}`, { cookie, fetchSite: null }))).toEqual([403, 'forbidden']);
+    const ok = await api('GET', path, { cookie, fetchSite: null });
+    expect(ok.status).toBe(200);
+    await ok.arrayBuffer();
+    const { cookie: secondOwner } = await enter('o');
+    expect(await code(await api('GET', path, { cookie: secondOwner, fetchSite: null }))).toEqual([403, 'forbidden']);
   });
 
   it('rows of every table, without sign-ins and secrets', async () => {

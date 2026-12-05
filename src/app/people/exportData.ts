@@ -1,5 +1,7 @@
+import { equalInConstantTime, hmacHex, readSecret } from '../../shared/crypto';
 import type { AppEnv } from '../../shared/env';
 import { ApiError, invalid } from '../../shared/errors';
+import { onlyKeys, readJson } from '../api/body';
 import type { SignedIn } from './router';
 import { auditStatement } from './session';
 import { ownerOnly } from './settings';
@@ -53,8 +55,52 @@ async function* fileEntries(env: AppEnv, files: ExportFile[]): AsyncGenerator<En
   }
 }
 
-function requireDownloadOrigin(ctx: SignedIn): void {
-  if (ctx.request.headers.get('Sec-Fetch-Site') !== 'same-origin') throw new ApiError('forbidden', 'Not from this app.');
+const EXPORT_TICKET_TTL_MS = 60_000;
+const EXPORT_TICKET_FORMAT = /^([1-9][0-9]{10,15})\.([0-9a-f]{64})$/;
+
+const exportTicketSig = async (env: AppEnv, sessionId: string, scope: string, exp: number): Promise<string> =>
+  hmacHex(await readSecret(env.PEPPER), `export:${sessionId}:${scope}:${exp}`);
+
+async function requireDownloadOrigin(ctx: SignedIn, scope: string): Promise<void> {
+  if (ctx.request.headers.get('Sec-Fetch-Site') === 'same-origin') return;
+  const ticket = ctx.url.searchParams.get('ticket') ?? '';
+  const match = EXPORT_TICKET_FORMAT.exec(ticket);
+  if (match) {
+    const exp = Number(match[1]);
+    if (Number.isSafeInteger(exp) && exp > Date.now()) {
+      const expected = await exportTicketSig(ctx.env, ctx.person.sessionId, scope, exp);
+      if (equalInConstantTime(match[2]!, expected)) return;
+    }
+  }
+  throw new ApiError('forbidden', 'Not from this app.');
+}
+
+function parseFilePart(after: unknown, last: unknown, part: unknown): { after: string; last: string; part: string } {
+  const a = typeof after === 'string' ? after : '';
+  const l = typeof last === 'string' ? last : '';
+  const p = typeof part === 'string' ? part : '1';
+  if (!/^(?:[0-9a-f]{64})?$/.test(a) || !/^[0-9a-f]{64}$/.test(l) || !/^[1-9]\d{0,6}$/.test(p)) throw invalid('That part is not there.');
+  return { after: a, last: l, part: p };
+}
+
+/** POST /app-api/export/ticket — mints a 60-second session-bound streaming download URL for browsers that omit Sec-Fetch-Site on download navigations (e.g. WebKit). */
+export async function exportTicket(ctx: SignedIn): Promise<Response> {
+  ownerOnly(ctx);
+  const { body } = await readJson(ctx.request);
+  if (body.kind === 'rows') {
+    onlyKeys(body, ['kind']);
+    const exp = Date.now() + EXPORT_TICKET_TTL_MS;
+    const sig = await exportTicketSig(ctx.env, ctx.person.sessionId, 'rows', exp);
+    return Response.json({ url: `/app-api/export/rows?ticket=${exp}.${sig}` }, { status: 201 });
+  }
+  if (body.kind === 'files') {
+    onlyKeys(body, ['kind', 'after', 'last', 'part']);
+    const { after, last, part } = parseFilePart(body.after, body.last, body.part);
+    const exp = Date.now() + EXPORT_TICKET_TTL_MS;
+    const sig = await exportTicketSig(ctx.env, ctx.person.sessionId, `files:${after}:${last}:${part}`, exp);
+    return Response.json({ url: `/app-api/export/files?after=${after}&last=${last}&part=${part}&ticket=${exp}.${sig}` }, { status: 201 });
+  }
+  throw invalid('kind must be rows or files.');
 }
 
 function download(name: string, entries: AsyncIterable<Entry>): Response {
@@ -68,7 +114,7 @@ function download(name: string, entries: AsyncIterable<Entry>): Response {
 
 export async function exportRows(ctx: SignedIn): Promise<Response> {
   ownerOnly(ctx);
-  requireDownloadOrigin(ctx);
+  await requireDownloadOrigin(ctx, 'rows');
   await auditStatement(ctx.env, ctx.person.memberId, 'export', null).run();
   return download('lawh-rows.zip', rowEntries(ctx.env));
 }
@@ -92,9 +138,8 @@ export async function exportPlan(ctx: SignedIn): Promise<Response> {
 
 export async function exportFiles(ctx: SignedIn): Promise<Response> {
   ownerOnly(ctx);
-  requireDownloadOrigin(ctx);
-  const after = ctx.url.searchParams.get('after') ?? '', last = ctx.url.searchParams.get('last') ?? '', part = ctx.url.searchParams.get('part') ?? '1';
-  if (!/^(?:[0-9a-f]{64})?$/.test(after) || !/^[0-9a-f]{64}$/.test(last) || !/^[1-9]\d{0,6}$/.test(part)) throw invalid('That part is not there.');
+  const { after, last, part } = parseFilePart(ctx.url.searchParams.get('after') ?? '', ctx.url.searchParams.get('last') ?? '', ctx.url.searchParams.get('part') ?? '1');
+  await requireDownloadOrigin(ctx, `files:${after}:${last}:${part}`);
   const { results } = await ctx.env.DB.prepare('SELECT sha256, r2_key, bytes FROM blobs WHERE sha256 > ? AND sha256 <= ? ORDER BY sha256 LIMIT ?')
     .bind(after, last, FILES + 1).all<ExportFile>();
   if (results.length > FILES || results.reduce((total, file) => total + file.bytes, 0) > PART_BYTES) throw invalid('That part is too large.');

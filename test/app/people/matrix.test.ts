@@ -116,6 +116,7 @@ const MATRIX: MatrixRow[] = [
   { method: 'PUT', pattern: '^/app-api/switches/webhooks$', request: () => ({ path: '/switches/webhooks', body: { on: true } }), expected: [403, 403, 403, 403, 403, 200] },
   { method: 'PUT', pattern: '^/app-api/settings/webhook-hosts$', request: () => ({ path: '/settings/webhook-hosts', body: { hosts: ['hooks.example.com'] } }), expected: [403, 403, 403, 403, 403, 200] },
   { method: 'GET', pattern: '^/app-api/export$', request: () => ({ path: '/export' }), expected: [403, 403, 403, 403, 403, 200] },
+  { method: 'POST', pattern: '^/app-api/export/ticket$', request: () => ({ path: '/export/ticket', body: { kind: 'rows' } }), expected: [403, 403, 403, 403, 403, 201] },
   { method: 'GET', pattern: '^/app-api/export/rows$', request: () => ({ path: '/export/rows' }), expected: [403, 403, 403, 403, 403, 200] },
   { method: 'GET', pattern: '^/app-api/export/files$', request: () => ({ path: '/export/files' }), expected: [403, 403, 403, 403, 403, 422] },
 

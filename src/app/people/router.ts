@@ -7,7 +7,7 @@ import { addComment, deleteComment, listMyThreads, listReplies, listThreads, rep
 import { answerDecision, countMyDecisions, listMyDecisions, listPageDecisions, readDecision } from './decisions';
 import { addKey, listAgents, listMyActiveKeys, revokeKey, setAgentOff, takeOverAgent } from './agents';
 import { answerConnect, lookAtConnect } from './connect';
-import { exportFiles, exportPlan, exportRows } from './exportData';
+import { exportFiles, exportPlan, exportRows, exportTicket } from './exportData';
 import { deletePage, listDeleted, restorePage, setStatus } from './manage';
 import { addProject, renameProject } from './projects';
 import { cancelInvite, invitePerson, listPeople, makeResetLink, removePerson, renewInviteLink } from './people';
@@ -95,6 +95,7 @@ export const peopleRoutes: PeopleRoute[] = [
   person('DELETE', '/webhooks/(whk_[0-9A-Z]{26})', false, deleteWebhook),
   person('POST', '/webhooks/(whk_[0-9A-Z]{26})/deliveries/([1-9][0-9]{0,18})/resend', false, resendDelivery),
   person('GET', '/export', false, exportPlan),
+  person('POST', '/export/ticket', false, exportTicket),
   person('GET', '/export/rows', false, exportRows),
   person('GET', '/export/files', false, exportFiles),
   person('GET', '/pages', false, listMyPages),
