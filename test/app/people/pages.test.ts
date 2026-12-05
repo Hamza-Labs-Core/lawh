@@ -61,7 +61,7 @@ describe('what a person sees', () => {
       // In decisions.test.ts, at every level.
       '/decisions', '/decisions/count', `/decisions/dec_${'0'.repeat(26)}`, `/decisions/dec_${'0'.repeat(26)}/answers`, '/projects/one/pages/a/decisions',
       // In manage.test.ts, at every level.
-      '/projects/one', '/projects/one/pages/a/status', '/deleted', `/deleted/pag_${'0'.repeat(26)}/restore`, '/agents', `/agents/agt_${'0'.repeat(26)}/off`, '/agent-keys', `/agent-keys/key_${'0'.repeat(26)}`, '/settings', '/settings/retention', '/export', '/export/rows', '/export/files',
+      '/projects/one', '/projects/one/pages/a/status', '/deleted', `/deleted/pag_${'0'.repeat(26)}/restore`, '/agents', `/agents/agt_${'0'.repeat(26)}/off`, '/agent-keys', `/agent-keys/key_${'0'.repeat(26)}`, '/settings', '/settings/retention', '/export', '/export/ticket', '/export/rows', '/export/files',
       // In comments.test.ts, at every level.
       '/comments', '/projects/one/pages/a/comments', `/comments/cmt_${'0'.repeat(26)}`, `/comments/cmt_${'0'.repeat(26)}/replies`, `/comments/cmt_${'0'.repeat(26)}/resolved`,
       // In webhooks.test.ts, at every level.
