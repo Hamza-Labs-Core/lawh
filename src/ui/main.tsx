@@ -126,7 +126,13 @@ function App() {
   useEffect(() => {
     void load();
     const onMove = () => setPlace({ path: location.pathname, search: location.search, hash: location.hash });
-    const onOut = () => setMe('nobody');
+    const onOut = () => {
+      setMe('nobody');
+      void (async () => {
+        const shells = (await caches.keys()).filter((name) => name.startsWith('lawh-shell-'));
+        await Promise.allSettled(shells.map((name) => caches.delete(name)));
+      })().catch(() => undefined);
+    };
     addEventListener('popstate', onMove);
     addEventListener('hashchange', onMove);
     addEventListener('lawh:signed-out', onOut);

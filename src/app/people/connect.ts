@@ -39,13 +39,13 @@ async function managedProjects(ctx: SignedIn) {
   return projects;
 }
 
-const wrongCodeGuard = (env: SignedIn['env'], sessionId: string, cutoff: number) => env.DB.prepare(
+const wrongCodeGuard = (env: SignedIn['env'], memberId: string, cutoff: number) => env.DB.prepare(
   `SELECT CASE WHEN COALESCE(
      (SELECT COUNT(*) FROM idempotency i, json_each(i.response_json) j
       WHERE i.key_id = 'rl:connect-code' AND i.idem_key = ?1 AND j.value > ?2),
      0
    ) < ?3 THEN 1 ELSE json('[') END`,
-).bind(sessionId, cutoff, MAX_WRONG_CODES);
+).bind(memberId, cutoff, MAX_WRONG_CODES);
 
 const wrongCodeMissStatement = (env: SignedIn['env'], missExists: string, missParams: unknown[]) => env.DB.prepare(
   `INSERT INTO idempotency(key_id, idem_key, request_sha256, status, response_json, expires_at)
@@ -77,24 +77,24 @@ async function checkAndLookupAny(
   codeHmac: string,
 ): Promise<{ kind: 'connect'; row: OpenConnectRow } | { kind: 'project'; row: OpenProjectRequestRow } | null> {
   const { env, person } = ctx;
-  if (!(await env.CODE_LIMIT.limit({ key: person.sessionId })).success) {
+  if (!(await env.CODE_LIMIT.limit({ key: person.memberId })).success) {
     throw new ApiError('rate_limited', 'Too many codes. Try again later.');
   }
   const cutoff = now - WRONG_CODE_WINDOW;
   const expiresAt = now + WRONG_CODE_WINDOW;
   const missExists = `NOT EXISTS (SELECT 1 FROM agent_connects WHERE code_hmac = ?5 AND expires_at > ?2 AND answered_at IS NULL)
-    AND NOT EXISTS (SELECT 1 FROM project_requests WHERE code_hmac = ?5 AND key_id IS NOT NULL AND expires_at > ?2 AND answered_at IS NULL)`;
+    AND NOT EXISTS (SELECT 1 FROM project_requests WHERE ?6 AND code_hmac = ?5 AND key_id IS NOT NULL AND expires_at > ?2 AND answered_at IS NULL)`;
 
   try {
     const [, connectRes, projectRes] = await env.DB.batch([
-      wrongCodeGuard(env, person.sessionId, cutoff),
+      wrongCodeGuard(env, person.memberId, cutoff),
       env.DB.prepare(
         'SELECT id, code_hmac, client, machine, created_at, expires_at FROM agent_connects WHERE code_hmac = ?1 AND expires_at > ?2 AND answered_at IS NULL',
       ).bind(codeHmac, now),
       env.DB.prepare(
         'SELECT id, key_id, code_hmac, slug, name, created_at, expires_at FROM project_requests WHERE code_hmac = ?1 AND key_id IS NOT NULL AND expires_at > ?2 AND answered_at IS NULL',
       ).bind(codeHmac, now),
-      wrongCodeMissStatement(env, missExists, [person.sessionId, now, expiresAt, cutoff, codeHmac]),
+      wrongCodeMissStatement(env, missExists, [person.memberId, now, expiresAt, cutoff, codeHmac, Number(person.isOwner)]),
     ]);
     const connectRow = connectRes!.results[0] as OpenConnectRow | undefined;
     if (connectRow) return { kind: 'connect', row: connectRow };
@@ -115,7 +115,7 @@ async function checkAndLookupConnect(
   lookup: { codeHmac: string; id: string },
 ): Promise<OpenConnectRow | null> {
   const { env, person } = ctx;
-  if (!(await env.CODE_LIMIT.limit({ key: person.sessionId })).success) {
+  if (!(await env.CODE_LIMIT.limit({ key: person.memberId })).success) {
     throw new ApiError('rate_limited', 'Too many codes. Try again later.');
   }
   const cutoff = now - WRONG_CODE_WINDOW;
@@ -123,11 +123,11 @@ async function checkAndLookupConnect(
   const missExists = 'NOT EXISTS (SELECT 1 FROM agent_connects WHERE id = ?5 AND code_hmac = ?6 AND expires_at > ?2 AND answered_at IS NULL)';
   try {
     const [, foundRes] = await env.DB.batch([
-      wrongCodeGuard(env, person.sessionId, cutoff),
+      wrongCodeGuard(env, person.memberId, cutoff),
       env.DB.prepare(
         'SELECT id, code_hmac, client, machine, created_at, expires_at FROM agent_connects WHERE id = ?1 AND code_hmac = ?2 AND expires_at > ?3 AND answered_at IS NULL',
       ).bind(lookup.id, lookup.codeHmac, now),
-      wrongCodeMissStatement(env, missExists, [person.sessionId, now, expiresAt, cutoff, lookup.id, lookup.codeHmac]),
+      wrongCodeMissStatement(env, missExists, [person.memberId, now, expiresAt, cutoff, lookup.id, lookup.codeHmac]),
     ]);
     return (foundRes!.results[0] as OpenConnectRow | undefined) ?? null;
   } catch (error) {
@@ -144,7 +144,7 @@ async function checkAndLookupProjectRequest(
   lookup: { codeHmac: string; id: string },
 ): Promise<OpenProjectRequestRow | null> {
   const { env, person } = ctx;
-  if (!(await env.CODE_LIMIT.limit({ key: person.sessionId })).success) {
+  if (!(await env.CODE_LIMIT.limit({ key: person.memberId })).success) {
     throw new ApiError('rate_limited', 'Too many codes. Try again later.');
   }
   const cutoff = now - WRONG_CODE_WINDOW;
@@ -152,11 +152,11 @@ async function checkAndLookupProjectRequest(
   const missExists = 'NOT EXISTS (SELECT 1 FROM project_requests WHERE id = ?5 AND code_hmac = ?6 AND key_id IS NOT NULL AND expires_at > ?2 AND answered_at IS NULL)';
   try {
     const [, foundRes] = await env.DB.batch([
-      wrongCodeGuard(env, person.sessionId, cutoff),
+      wrongCodeGuard(env, person.memberId, cutoff),
       env.DB.prepare(
         'SELECT id, key_id, code_hmac, slug, name, created_at, expires_at FROM project_requests WHERE id = ?1 AND code_hmac = ?2 AND key_id IS NOT NULL AND expires_at > ?3 AND answered_at IS NULL',
       ).bind(lookup.id, lookup.codeHmac, now),
-      wrongCodeMissStatement(env, missExists, [person.sessionId, now, expiresAt, cutoff, lookup.id, lookup.codeHmac]),
+      wrongCodeMissStatement(env, missExists, [person.memberId, now, expiresAt, cutoff, lookup.id, lookup.codeHmac]),
     ]);
     return (foundRes!.results[0] as OpenProjectRequestRow | undefined) ?? null;
   } catch (error) {
@@ -179,7 +179,7 @@ export async function lookAtConnect(ctx: SignedIn): Promise<Response> {
   if (!found) throw notFound();
 
   if (found.kind === 'project') {
-    if (!person.isOwner) throw new ApiError('forbidden', 'Only the owner can approve a new project.');
+    if (!person.isOwner) throw notFound();
     const keyInfo = await env.DB.prepare(
       `SELECT k.id, k.all_projects, k.label, a.name AS agent_name
        FROM agent_keys k JOIN agents a ON a.id = k.agent_id

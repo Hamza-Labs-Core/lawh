@@ -1,5 +1,5 @@
 import type { AppEnv } from '../../shared/env';
-import { conflict, invalid, notFound } from '../../shared/errors';
+import { ApiError, conflict, invalid, notFound } from '../../shared/errors';
 import { matchesEtag } from '../../shared/etag';
 import { newId } from '../../shared/ids';
 import { encodeCursor, listPageRows, pageLimit, readCursor, tagsOf } from '../pages/list';
@@ -97,6 +97,26 @@ export async function getPage(ctx: Context): Promise<Response> {
   return Response.json({ ...pageJson(ctx, project, page, tags.get(page.id) ?? []), files }, { headers: { ETag: etag } });
 }
 
+/** Abort the whole D1 batch if this key lost write access during request processing. */
+export function writeAccess(ctx: Context, projectId: string): D1PreparedStatement {
+  return ctx.env.DB.prepare(`SELECT CASE WHEN EXISTS (
+    SELECT 1 FROM agent_keys k JOIN agents a ON a.id = k.agent_id JOIN members m ON m.id = a.member_id
+    WHERE k.id = ?1 AND k.revoked_at IS NULL AND a.disabled_at IS NULL AND m.removed_at IS NULL
+      AND k.expires_at > MAX(?3, unixepoch('subsec') * 1000)
+      AND EXISTS (SELECT 1 FROM settings WHERE key = 'instance' AND value_json = 'true')
+      AND ((m.role = 'owner' AND k.all_projects = 1) OR EXISTS (
+        SELECT 1 FROM agent_key_projects kp WHERE kp.key_id = k.id AND kp.project_id = ?2))
+      AND (m.role = 'owner' OR (
+        EXISTS (SELECT 1 FROM settings WHERE key = 'teams' AND value_json = 'true')
+        AND EXISTS (SELECT 1 FROM project_access x WHERE x.member_id = m.id AND x.project_id = ?2 AND x.level = 4)))
+  ) THEN 1 ELSE json_extract('{}', 'denied_write_access') END`).bind(ctx.caller.keyId, projectId, Date.now());
+}
+
+export function checkWriteError(error: unknown): never {
+  if (String(error).includes('denied_write_access')) throw new ApiError('forbidden', 'Write access has changed.');
+  throw error;
+}
+
 export async function updatePage(ctx: Context): Promise<Response> {
   const { env, caller } = ctx;
   const project = await projectBySlug(env, caller, ctx.params[0]!);
@@ -117,6 +137,7 @@ export async function updatePage(ctx: Context): Promise<Response> {
   const bodyText = indexed ? null : await entryTextOf(env, page.id, page.current_version);
   const metaForIndex = { title: changed.title, summary: changed.summary, tags };
   const statements = [
+    writeAccess(ctx, project.id),
     // Nothing matches when someone else changed or deleted the page meanwhile; the next statement then fails the batch.
     env.DB.prepare('UPDATE pages SET title=?, summary=?, lang=?, status=?, updated_at=? WHERE id=? AND updated_at=? AND deleted_at IS NULL')
       .bind(changed.title, changed.summary, changed.lang, changed.status, now, page.id, page.updated_at),
@@ -134,7 +155,7 @@ export async function updatePage(ctx: Context): Promise<Response> {
     return Response.json(stored.json, { status: stored.status });
   } catch (error) {
     if (String(error).includes('malformed JSON')) throw conflict('The page changed meanwhile. Read it again.');
-    throw error;
+    checkWriteError(error);
   }
 }
 
@@ -145,10 +166,11 @@ export async function deletePage(ctx: Context): Promise<Response> {
   const page = await findPage(env, project, ctx.params[1]!);
   const now = Date.now();
   await env.DB.batch([
+    writeAccess(ctx, project.id),
     env.DB.prepare('UPDATE pages SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL').bind(now, page.id),
     env.DB.prepare("INSERT INTO audit(at, actor_type, actor_id, action, subject_id) SELECT ?, 'agent', ?, 'page.delete', ? WHERE changes() = 1").bind(now, caller.agentId, page.id),
     ...unindexStatements(env, page.id),
-  ]);
+  ]).catch(checkWriteError);
   ctx.ctx.waitUntil(notifyLive(env, page.project_id).catch(() => undefined));
   return new Response(null, { status: 204 });
 }
@@ -166,6 +188,7 @@ export async function restorePage(ctx: Context): Promise<Response> {
   const bodyText = await entryTextOf(env, page.id, page.current_version);
   try {
     await env.DB.batch([
+      writeAccess(ctx, project.id),
       env.DB.prepare("SELECT CASE WHEN EXISTS (SELECT 1 FROM page_versions WHERE page_id = ? AND n = ?) THEN 1 ELSE json('purged') END").bind(page.id, page.current_version),
       env.DB.prepare('UPDATE pages SET deleted_at = NULL, updated_at = MAX(updated_at + 1, ?) WHERE id = ? AND deleted_at = ?').bind(updatedAt, page.id, page.deleted_at),
       env.DB.prepare("SELECT CASE WHEN changes() = 1 THEN 1 ELSE json('restored') END"),
@@ -178,7 +201,7 @@ export async function restorePage(ctx: Context): Promise<Response> {
       if (!exists) throw notFound();
       throw conflict('It was restored meanwhile.');
     }
-    throw error;
+    checkWriteError(error);
   }
   ctx.ctx.waitUntil(notifyLive(env, page.project_id).catch(() => undefined));
   return Response.json(pageJson(ctx, project, { ...page, deleted_at: null, updated_at: updatedAt }, tags));

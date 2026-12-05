@@ -44,10 +44,11 @@ describe('signing in another device', () => {
 
   it('refuses a wrong, used or old code, and one approved by someone else first', async () => {
     const { cookie } = await enter('o'), mona = await enter('m'), device = await ask();
+    const unlimited = { CODE_LIMIT: { limit: async () => ({ success: true }) } };
     for (const bad of ['', 'x', 'BBBB-BBBB', 1, null, 'B'.repeat(50)]) {
       expect(await code(await api('POST', '/device/look', { cookie, body: { code: bad } }, { CODE_LIMIT: { limit: async () => ({ success: true }) } }))).toEqual([404, 'not_found']);
-      expect(await code(await api('POST', '/device/approve', { cookie, body: { id: device.id, code: bad } }))).toEqual([404, 'not_found']);
-      expect(await code(await api('POST', '/device/approve', { cookie, body: { id: bad, code: device.code } }))).toEqual([404, 'not_found']);
+      expect(await code(await api('POST', '/device/approve', { cookie, body: { id: device.id, code: bad } }, unlimited))).toEqual([404, 'not_found']);
+      expect(await code(await api('POST', '/device/approve', { cookie, body: { id: bad, code: device.code } }, unlimited))).toEqual([404, 'not_found']);
     }
     expect((await api('POST', '/device/approve', { cookie: mona.cookie, body: { id: device.id, code: device.code } })).status).toBe(204);
     expect(await code(await api('POST', '/device/approve', { cookie, body: { id: device.id, code: device.code } }))).toEqual([404, 'not_found']);
@@ -74,15 +75,15 @@ describe('signing in another device', () => {
     expect(await code(await claim(device))).toEqual([404, 'feature_off']);
   });
 
-  it('limits how many codes a session may try', async () => {
+  it('shares the member budget for device lookups and approvals', async () => {
     const { cookie } = await enter('o');
     const statuses: number[] = [];
     for (let i = 0; i < 7; i++) statuses.push((await api('POST', '/device/look', { cookie, body: { code: 'BBBB-BBBB' } })).status);
     expect(statuses.slice(0, 5)).toEqual([404, 404, 404, 404, 404]);
     expect(statuses.slice(5)).toEqual([429, 429]);
-    // Approving is not a guess, so it still works.
-    const mona = await enter('m'), device = await ask(), CODE_LIMIT = { limit: async () => ({ success: false }) };
-    expect((await api('POST', '/device/approve', { cookie: mona.cookie, body: { id: device.id, code: device.code } }, { CODE_LIMIT })).status).toBe(204);
+    // A new session for the same member cannot approve after too many guesses.
+    const second = await enter('o'), device = await ask();
+    expect((await api('POST', '/device/approve', { cookie: second.cookie, body: { id: device.id, code: device.code } })).status).toBe(429);
   });
 
   it('keeps neither the code nor the secret in the database', async () => {
@@ -126,4 +127,27 @@ describe('clean-up and pages', () => {
     for (const path of ['/', '/link']) expect((await call('POST', path)).status, path).toBe(404);
     expect(await (await call('HEAD', '/')).text()).toBe('');
   });
+});
+
+it('records no approval when the pending device disappears before the write', async () => {
+  const { cookie } = await enter('o'), { id, code: pairingCode } = await ask();
+  const DB = new Proxy(env.DB, { get(target, name) {
+    if (name === 'batch') return async (statements: D1PreparedStatement[]) => {
+      await sql('DELETE FROM device_approvals');
+      return target.batch(statements);
+    };
+    const value = Reflect.get(target, name) as unknown;
+    return typeof value === 'function' ? value.bind(target) : value;
+  } });
+  expect(await code(await api('POST', '/device/approve', { cookie, body: { id, code: pairingCode } }, { DB }))).toEqual([404, 'not_found']);
+  expect(await count('audit', "action='device.approve'")).toBe(0);
+});
+
+it('bounds hourly cleanup and resumes the backlog on the next run', async () => {
+  await sql(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<4001)
+    INSERT INTO auth_challenges SELECT 'old-'||i, 'sign_in', NULL, 'expired', 1 FROM n`);
+  await cleanUpPeople(env);
+  expect(await count('auth_challenges')).toBe(1);
+  await cleanUpPeople(env);
+  expect(await count('auth_challenges')).toBe(0);
 });

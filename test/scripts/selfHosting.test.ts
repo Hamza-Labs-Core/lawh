@@ -1,11 +1,11 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, statSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 // @ts-expect-error plain ESM script
 import { buildUi } from '../../scripts/build-ui.mjs';
 // @ts-expect-error plain ESM script
@@ -13,9 +13,14 @@ import { createCloudflareClient, MissingCloudflareTokenError, readCloudflareToke
 // @ts-expect-error plain ESM script
 import { runDestroy, runInit, runRollback, runUpgrade } from '../../scripts/cli/commands.mjs';
 // @ts-expect-error plain ESM script
-import { assertOutsideRepo } from '../../scripts/cli/export.mjs';
+import { assertOutsideRepo, exportInstance } from '../../scripts/cli/export.mjs';
 // @ts-expect-error plain ESM script
 import { parseJsonc } from '../../scripts/local/jsonc.mjs';
+
+// @ts-expect-error plain ESM script
+import { defaultConfig, atomicWriteJson, writeWranglerConfigs } from '../../scripts/cli/config.mjs';
+// @ts-expect-error plain ESM script
+import { renderLocalSkill } from '../../scripts/cli/skill.mjs';
 
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
 const ACCOUNT_ID = 'acct_00000000000000000000000000000001';
@@ -981,5 +986,57 @@ describe('S15 self-hosting lifecycle (init, upgrade, rollback, destroy)', () => 
     expect(badCheck.stdout).toContain('test/leak.ts contains a real workers.dev host URL');
     expect(badCheck.stdout).toContain('test/probe.yaml contains a real workers.dev host URL');
     expect(badCheck.stdout).toContain('references GitHub secrets');
+  });
+});
+
+describe('owner CLI security boundaries', () => {
+  it('validates Cloudflare transport and sets redirect and timeout policies', async () => {
+    expect(() => createCloudflareClient({ apiBase: 'http://example.test' })).toThrow(/HTTPS/);
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 302 }));
+    const client = createCloudflareClient({ apiBase: 'http://[::1]:8888', token: 'fixture', fetchImpl });
+    await expect(client.listAccounts()).rejects.toMatchObject({ status: 302 });
+    expect(fetchImpl).toHaveBeenCalledWith('http://[::1]:8888/accounts', expect.objectContaining({
+      redirect: 'manual', signal: expect.any(AbortSignal),
+    }));
+  });
+
+  it('renders a literal shell argument and rejects invalid app origins', () => {
+    const cliPath = "/fixture/it's $&/lawh.mjs";
+    expect(renderLocalSkill('node lawh.mjs', { cliPath })).toBe("node '/fixture/it'\\''s $&/lawh.mjs'");
+    expect(() => renderLocalSkill('node lawh.mjs', { cliPath, appUrl: 'https://example.test/path' })).toThrow();
+  });
+
+  it('writes private configs atomically, warns on interrupted init, and removes partial exports', async () => {
+    const fixture = mkdtempSync(join(tmpdir(), 'lawh-owner-checks-'));
+    const root = join(fixture, 'instance');
+    const backup = join(fixture, 'backup');
+    const secret = join(root, '.wrangler/lawh-init-secrets.json');
+    const warn = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      atomicWriteJson(secret, {});
+      const target = join(root, 'existing');
+      writeFileSync(target, 'original');
+      symlinkSync(target, join(root, 'wrangler.app.jsonc'));
+      writeWranglerConfigs(root, defaultConfig());
+      expect(readFileSync(target, 'utf8')).toBe('original');
+      expect(statSync(join(root, 'wrangler.app.jsonc')).mode & 0o777).toBe(0o600);
+      expect(statSync(join(root, '.wrangler')).mode & 0o777).toBe(0o700);
+      await expect(runInit({ root, cf: { listAccounts: () => { throw Error('offline'); } }, env: {} })).rejects.toThrow('offline');
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining(secret));
+      await expect(exportInstance({ cf: { queryD1: () => { throw Error('offline'); } }, exportDir: backup, repoRoot: root })).rejects.toThrow('offline');
+      expect(readdirSync(backup)).toEqual([]);
+    } finally {
+      warn.mockRestore();
+      rmSync(fixture, { recursive: true, force: true });
+    }
+  });
+
+  it('pins Pages actions and scopes deployment permissions to its timed job', () => {
+    const workflow = readFileSync(join(repoRoot, '.github/workflows/pages.yml'), 'utf8');
+    const [global, job] = workflow.split('  deploy:\n');
+    expect(global).not.toMatch(/pages: write|id-token: write/);
+    expect(job).toMatch(/timeout-minutes: 15/);
+    expect(job).toMatch(/pages: write\n +id-token: write/);
+    for (const match of workflow.matchAll(/uses: actions\/[^@]+@(\S+)/g)) expect(match[1]).toMatch(/^[a-f0-9]{40}$/);
   });
 });

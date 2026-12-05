@@ -1,5 +1,5 @@
 import type { AppEnv } from '../../shared/env';
-import { invalid } from '../../shared/errors';
+import { ApiError, invalid } from '../../shared/errors';
 import type { SignedIn } from './router';
 import { auditStatement } from './session';
 import { ownerOnly } from './settings';
@@ -40,18 +40,21 @@ async function* rowEntries(env: AppEnv): AsyncGenerator<Entry> {
   for (const [table, key, columns = '*'] of TABLES) yield { name: `rows/${table}.ndjson`, body: rowsOf(env, table, key, columns) };
 }
 
-async function* fileEntries(env: AppEnv, after: string, last: string): AsyncGenerator<Entry> {
-  let cursor = after;
-  for (;;) {
-    const { results } = await env.DB.prepare('SELECT sha256, r2_key FROM blobs WHERE sha256 > ? AND sha256 <= ? ORDER BY sha256 LIMIT ?').bind(cursor, last, FILES).all<{ sha256: string; r2_key: string }>();
-    for (const { sha256, r2_key } of results) {
-      const object = await env.FILES.get(r2_key);
-      // Cleaned up since the list was read.
-      if (object) yield { name: `files/${sha256}`, body: object.body };
-    }
-    if (results.length < FILES) return;
-    cursor = results.at(-1)!.sha256;
+interface ExportFile { sha256: string; r2_key: string; bytes: number }
+
+async function* fileEntries(env: AppEnv, files: ExportFile[]): AsyncGenerator<Entry> {
+  let bytes = 0;
+  for (const file of files) {
+    const object = await env.FILES.get(file.r2_key);
+    if (!object) continue;
+    bytes += object.size;
+    if (bytes > PART_BYTES) throw invalid('That part is too large.');
+    yield { name: `files/${file.sha256}`, body: object.body };
   }
+}
+
+function requireDownloadOrigin(ctx: SignedIn): void {
+  if (ctx.request.headers.get('Sec-Fetch-Site') !== 'same-origin') throw new ApiError('forbidden', 'Not from this app.');
 }
 
 function download(name: string, entries: AsyncIterable<Entry>): Response {
@@ -65,6 +68,7 @@ function download(name: string, entries: AsyncIterable<Entry>): Response {
 
 export async function exportRows(ctx: SignedIn): Promise<Response> {
   ownerOnly(ctx);
+  requireDownloadOrigin(ctx);
   await auditStatement(ctx.env, ctx.person.memberId, 'export', null).run();
   return download('lawh-rows.zip', rowEntries(ctx.env));
 }
@@ -88,7 +92,11 @@ export async function exportPlan(ctx: SignedIn): Promise<Response> {
 
 export async function exportFiles(ctx: SignedIn): Promise<Response> {
   ownerOnly(ctx);
+  requireDownloadOrigin(ctx);
   const after = ctx.url.searchParams.get('after') ?? '', last = ctx.url.searchParams.get('last') ?? '', part = ctx.url.searchParams.get('part') ?? '1';
   if (!/^(?:[0-9a-f]{64})?$/.test(after) || !/^[0-9a-f]{64}$/.test(last) || !/^[1-9]\d{0,6}$/.test(part)) throw invalid('That part is not there.');
-  return download(`lawh-files-${part}.zip`, fileEntries(ctx.env, after, last));
+  const { results } = await ctx.env.DB.prepare('SELECT sha256, r2_key, bytes FROM blobs WHERE sha256 > ? AND sha256 <= ? ORDER BY sha256 LIMIT ?')
+    .bind(after, last, FILES + 1).all<ExportFile>();
+  if (results.length > FILES || results.reduce((total, file) => total + file.bytes, 0) > PART_BYTES) throw invalid('That part is too large.');
+  return download(`lawh-files-${part}.zip`, fileEntries(ctx.env, results));
 }

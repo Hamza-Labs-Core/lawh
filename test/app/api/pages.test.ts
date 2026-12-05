@@ -248,3 +248,25 @@ describe('queries', () => {
     }
   });
 });
+
+it.each(['PATCH', 'DELETE', 'restore'])('rolls back %s if teams turns off after authorization', async (operation) => {
+  await publish(token, { 'index.html': 'p' });
+  const member = await makeKey({ agent: 'am', projects: ['p1'] });
+  const path = '/v1/projects/one/pages/page';
+  if (operation === 'restore') await call(path, { token, method: 'DELETE' });
+  const before = await one('SELECT * FROM pages');
+  const DB = new Proxy(env.DB, {
+    get(target, name) {
+      if (name === 'batch') return async (statements: D1PreparedStatement[]) => {
+        await sql("UPDATE settings SET value_json='false' WHERE key='teams'");
+        return target.batch(statements);
+      };
+      const value = Reflect.get(target, name);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+  const options = operation === 'PATCH' ? { method: operation, idem: 'patch', json: { title: 'Changed' } }
+    : { method: operation === 'restore' ? 'POST' : 'DELETE' };
+  expect(await code(await call(operation === 'restore' ? path + '/restore' : path, { token: member.token, ...options }, { DB }))).toEqual([403, 'forbidden']);
+  expect(await one('SELECT * FROM pages')).toEqual(before);
+});

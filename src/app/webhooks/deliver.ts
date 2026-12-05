@@ -273,8 +273,9 @@ export async function deliverOne(
 
   let statusCode: number | null = null;
   let ok = false;
+  let response: Response | undefined;
   try {
-    const response = await fetch(webhook.url, {
+    response = await fetch(liveHook.url, {
       method: 'POST',
       redirect: 'manual',
       headers: {
@@ -291,6 +292,8 @@ export async function deliverOne(
   } catch {
     statusCode = null;
     ok = false;
+  } finally {
+    await response?.body?.cancel().catch(() => undefined);
   }
 
   if (ok) {
@@ -306,24 +309,24 @@ export async function deliverOne(
 }
 
 /** Cloudflare Queue consumer for both `lawh-webhooks` and its dead-letter queue `lawh-webhooks-dlq`. */
-export async function handleWebhookQueue(batch: MessageBatch<WebhookMessage>, env: AppEnv, now = Date.now()): Promise<void> {
+export async function handleWebhookQueue(batch: MessageBatch<WebhookMessage>, env: AppEnv, now?: number): Promise<void> {
   if (batch.queue.endsWith('-dlq')) {
     for (const msg of batch.messages) {
       const { webhookId, eventSeq, token } = msg.body;
       if (token) {
         // Only transition the exact generation that dead-lettered; never clobber a newer manual resend or a delivered row.
         await env.DB.prepare("UPDATE webhook_deliveries SET status = 'failed', updated_at = ? WHERE webhook_id = ? AND event_seq = ? AND status IN ('queuing', ?, ?, ?, ?)")
-          .bind(now, webhookId, eventSeq, `pending:${token}`, `retrying:${token}`, `resend:${token}`, `retrying-resend:${token}`).run();
+          .bind(now ?? Date.now(), webhookId, eventSeq, `pending:${token}`, `retrying:${token}`, `resend:${token}`, `retrying-resend:${token}`).run();
       } else {
         await env.DB.prepare("UPDATE webhook_deliveries SET status = 'failed', updated_at = ? WHERE webhook_id = ? AND event_seq = ? AND status IN ('queuing', 'pending', 'retrying')")
-          .bind(now, webhookId, eventSeq).run();
+          .bind(now ?? Date.now(), webhookId, eventSeq).run();
       }
       msg.ack();
     }
     return;
   }
   for (const msg of batch.messages) {
-    const verdict = await deliverOne(env, msg.body.webhookId, msg.body.eventSeq, msg.attempts, now, msg.body.token);
+    const verdict = await deliverOne(env, msg.body.webhookId, msg.body.eventSeq, msg.attempts, now ?? Date.now(), msg.body.token);
     if (verdict === 'ack') msg.ack();
     else msg.retry();
   }

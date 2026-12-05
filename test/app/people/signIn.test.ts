@@ -205,7 +205,7 @@ describe('switches', () => {
     const { cookie } = await enter('o'), off = [404, 'feature_off'];
     expect(await json(await api('GET', '/me', { cookie }))).toMatchObject({ instance: false });
     for (const [method, path] of [['GET', '/me'], ['PUT', '/switches/instance'], ['DELETE', '/sessions/current']] as const) expect(await code(await api(method, path)), path).toEqual(off);
-    for (const [method, path] of [['GET', '/sessions'], ['DELETE', `/sessions/${'0'.repeat(64)}`], ['GET', '/passkeys'], ['POST', '/passkeys/options'], ['POST', '/device'], ['POST', '/device/claim'], ['POST', '/device/approve'], ['GET', '/nope']] as const) {
+    for (const [method, path] of [['GET', '/sessions'], ['DELETE', `/sessions/${'0'.repeat(64)}`], ['GET', '/live'], ['GET', '/passkeys'], ['POST', '/passkeys/options'], ['POST', '/device'], ['POST', '/device/claim'], ['POST', '/device/approve'], ['GET', '/nope']] as const) {
       expect(await code(await api(method, path, { cookie })), path).toEqual(off);
     }
     for (const path of ['/device', '/approve', '/p/a/b', '/v1/me']) expect(await code(await call('GET', path, { cookie })), path).toEqual(off);
@@ -302,9 +302,9 @@ describe('sessions', () => {
 
   it('needs a session on every route that is not for anyone', async () => {
     const { peopleRoutes } = await import('../../../src/app/people/router');
-    const open = ['/sign-in/options', '/sign-in', '/link/options', '/link', '/device', '/device/claim', '/live'];
+    const open = ['/sign-in/options', '/sign-in', '/link/options', '/link', '/device', '/device/claim'];
     expect(peopleRoutes.filter((r) => r.who === 'anyone').map((r) => open.find((path) => r.path.test(`/app-api${path}`)))).toEqual(open);
-    for (const [method, path] of [['GET', '/me'], ['DELETE', '/sessions/current'], ['PUT', '/switches/instance'], ['GET', '/sessions'], ['GET', '/passkeys'], ['POST', '/passkeys/options'], ['POST', '/passkeys'],
+    for (const [method, path] of [['GET', '/me'], ['DELETE', '/sessions/current'], ['PUT', '/switches/instance'], ['GET', '/sessions'], ['GET', '/live'], ['GET', '/passkeys'], ['POST', '/passkeys/options'], ['POST', '/passkeys'],
       ['DELETE', `/passkeys/${'a'.repeat(20)}`], ['POST', '/device/look'], ['POST', '/device/approve'], ['GET', '/nope']] as const) expect(await code(await api(method, path)), path).toEqual(NOT);
   });
 });
@@ -343,4 +343,64 @@ describe('passkeys', () => {
     expect(await code(await api('POST', '/passkeys', { cookie, body: { challengeId, response } }, { DB }))).toEqual(NOT);
     expect(await count('passkeys')).toBe(1);
   });
+});
+
+it.each([
+  ['/sign-in/options', 'sign-in', 'auth_challenges'],
+  ['/device', 'device', 'device_approvals'],
+])('limits public starts on %s', async (path, kind, table) => {
+  await sql("UPDATE settings SET value_json='false' WHERE key='instance'");
+  if (path === '/device') {
+    expect(await code(await api('POST', path))).toEqual([404, 'feature_off']);
+    await sql("UPDATE settings SET value_json='true' WHERE key='instance'");
+  }
+  const AUTH_LIMIT = { limit: async ({ key }: { key: string }) => ({ success: key !== `${kind}:limited` }) };
+  expect((await api('POST', path, { headers: { 'CF-Connecting-IP': 'limited' } }, { AUTH_LIMIT })).status).toBe(429);
+  expect(await count(table)).toBe(0);
+  later(0);
+  await sql(`INSERT INTO idempotency VALUES('rl:${kind}-start', '${Math.floor(Date.now() / 60_000)}', '', 59, '{}', ${Date.now() + 120_000})`);
+  const requests = await Promise.all([api('POST', path), api('POST', path)]);
+  expect(requests.filter((r) => r.status === 429)).toHaveLength(1);
+  expect(await count(table)).toBe(1);
+});
+
+it('limits passkey options per member and checks capacity again at registration', async () => {
+  const { cookie } = await enter('o');
+  const CODE_LIMIT = { limit: async ({ key }: { key: string }) => ({ success: key !== 'o' }) };
+  expect((await api('POST', '/passkeys/options', { cookie }, { CODE_LIMIT })).status).toBe(429);
+  const { challengeId, options } = await json(await api('POST', '/passkeys/options', { cookie }));
+  await sql(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<19)
+    INSERT INTO passkeys(credential_id,member_id,public_key,sign_count,label,created_at,session_id)
+    SELECT 'extra-'||i, member_id, x'00', 0, 'test', 1, token_sha256 FROM n, sessions`);
+  const response = await (await Authenticator.make()).register(options.challenge);
+  expect(await code(await api('POST', '/passkeys', { cookie, body: { challengeId, response } }))).toEqual([400, 'invalid']);
+  expect(await count('passkeys')).toBe(20);
+  expect(await count('audit', "action='passkey.add'")).toBe(0);
+});
+
+it('keeps the newly issued session and prunes older sessions at the member cap', async () => {
+  const { authenticator } = await enter('o');
+  await sql(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<49)
+    INSERT INTO sessions(token_sha256,member_id,label,created_at,last_seen_at,expires_at,passkey_id)
+    SELECT 'old-'||i, member_id, label, i, last_seen_at, expires_at, passkey_id FROM n, sessions`);
+  const response = await signIn(authenticator);
+  expect(response.status).toBe(204);
+  expect((await api('GET', '/me', { cookie: cookieOf(response) })).status).toBe(200);
+  expect(await count('sessions')).toBe(50);
+  expect(await count('sessions', "token_sha256='old-1'")).toBe(0);
+});
+
+it('rolls back session and passkey removal when their audit write fails', async () => {
+  const { authenticator, cookie } = await enter('o'), second = await Authenticator.make();
+  const { challengeId, options } = await json(await api('POST', '/passkeys/options', { cookie }));
+  expect((await api('POST', '/passkeys', { cookie, body: { challengeId, response: await second.register(options.challenge) } })).status).toBe(204);
+  await sql("CREATE TRIGGER reject_audit BEFORE INSERT ON audit BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END");
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    for (const path of ['/sessions/current', `/passkeys/${authenticator.credentialId}`]) {
+      expect((await api('DELETE', path, { cookie })).status).toBe(500);
+    }
+    expect(await count('sessions')).toBe(1);
+    expect(await count('passkeys')).toBe(2);
+  } finally { log.mockRestore(); }
 });

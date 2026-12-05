@@ -1,4 +1,5 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -251,6 +252,46 @@ describe('no-clone installer (install.sh) and lawh CLI', { timeout: 30_000 }, ()
     expect(spawnSync(wrapper, ['version'], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: fakeHome } }).stdout.trim()).toBe('lawh v1.0.1');
     expect(readdirSync(join(lawhHome, 'releases'))).toEqual(releasesBefore);
     expect(readdirSync(lawhHome).filter((n) => n.startsWith('.staging.') || n.startsWith('.version.') || n.startsWith('.app.'))).toEqual([]);
+  });
+
+  it('checks archive types, paths, expansion limits, and the optional checksum before installation', () => {
+    const work = mkdtempSync(join(tmpdir(), 'lawh-archive-'));
+    cleanups.push(() => rmSync(work, { recursive: true, force: true }));
+    const archive = join(work, 'input.tar.gz');
+    const env = { ...process.env, LAWH_HOME: join(work, 'home'), LAWH_BIN_DIR: join(work, 'bin'),
+      LAWH_VERSION: 'v1.0.1', LAWH_TARBALL_URL: `file://${archive}`, LAWH_SKIP_INSTALL_DEPS: '1' };
+    for (const [kind, expected] of [
+      ['symlink', 'entry type'], ['hardlink', 'entry type'], ['fifo', 'entry type'],
+      ['traversal', 'Unsafe path'], ['absolute', 'Unsafe path'], ['count', 'limits'], ['size', 'limits'],
+    ] as const) {
+      execFileSync('python3', ['-c', `
+import gzip, sys, tarfile
+kind = sys.argv[2]
+with gzip.open(sys.argv[1], "wb") as out:
+    item = tarfile.TarInfo({"absolute": "/entry", "traversal": "root/new\\nline/../entry"}.get(kind, "root/item"))
+    item.type = {"symlink": tarfile.SYMTYPE, "hardlink": tarfile.LNKTYPE, "fifo": tarfile.FIFOTYPE, "count": tarfile.DIRTYPE}.get(kind, tarfile.REGTYPE)
+    item.linkname = "fixture" if kind in ("symlink", "hardlink") else ""
+    item.size = 268435457 if kind == "size" else 0
+    out.write(item.tobuf() * (10001 if kind == "count" else 1))
+    out.write(bytes(1024))
+`, archive, kind]);
+      const result = spawnSync('bash', [installerPath], { env, encoding: 'utf8' });
+      expect(result.status, kind).not.toBe(0);
+      expect(result.stderr, kind).toContain(expected);
+      expect(existsSync(join(env.LAWH_HOME, 'app'))).toBe(false);
+    }
+    const valid = makeReleaseTarball(work, '1.0.1', { includeInstallSh: false });
+    const digest = createHash('sha256').update(readFileSync(valid)).digest('hex');
+    for (const sha of ['0'.repeat(64), digest.toUpperCase(), digest]) {
+      const result = spawnSync('bash', [], { encoding: 'utf8', input: readFileSync(installerPath), env: { ...env,
+        LAWH_TARBALL_URL: `file://${valid}`, LAWH_SHA256: sha } });
+      expect(result.status, result.stderr).toBe(sha === digest ? 0 : 1);
+    }
+    const stub = spawnSync('bash', [join(env.LAWH_HOME, 'install.sh')], {
+      encoding: 'utf8', env: { ...env, LAWH_REPO: 'invalid/repo/name' },
+    });
+    expect(stub.status).toBe(1);
+    expect(stub.stderr).toContain('Invalid LAWH_REPO');
   });
 
   it('rejects reserved archive entries, wrapper collisions, invalid tags/repos/URLs, preserves external app symlink targets, and serializes concurrent installs via flock', async () => {

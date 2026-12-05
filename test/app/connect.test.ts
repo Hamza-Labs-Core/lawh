@@ -202,9 +202,10 @@ describe('connect an agent (/v1/connect, /app-api/connect/*, /connect.md, /lawh.
     expect(await code(await api('POST', '/connect/look', { cookie: owner, body: { code: validReq.code } }, { CODE_LIMIT: unlimited }))).toEqual([429, 'rate_limited']);
     expect(await code(await api('POST', '/connect/answer', { cookie: owner, body: { id: validReq.id, code: validReq.code, refuse: true } }, { CODE_LIMIT: unlimited }))).toEqual([429, 'rate_limited']);
 
-    // A fresh session is not blocked by the previous session's wrong guesses.
+    // A fresh session shares the member's wrong-code budget.
     const { cookie: owner2 } = await enter('o');
-    expect((await api('POST', '/connect/look', { cookie: owner2, body: { code: validReq.code } }, { CODE_LIMIT: unlimited })).status).toBe(200);
+    expect((await api('POST', '/connect/look', { cookie: owner2, body: { code: validReq.code } }, { CODE_LIMIT: unlimited })).status).toBe(429);
+    await sql("DELETE FROM idempotency WHERE key_id = 'rl:connect-code'");
 
     // 4) Copy-wide D1 start limit blocks requests across distinct IPs once bucket hits 60/min.
     const bucket = String(Math.floor(Date.now() / 60_000));
@@ -250,7 +251,7 @@ describe('connect an agent (/v1/connect, /app-api/connect/*, /connect.md, /lawh.
     const crossCount = await count('agent_keys', 'revoked_at IS NULL AND expires_at > ' + Date.now() + " AND agent_id IN (SELECT id FROM agents WHERE member_id='o')");
     expect(crossCount).toBe(100);
 
-    // 7) Concurrent wrong codes cannot exceed 5 recorded failures per session.
+    // 7) Concurrent wrong codes cannot exceed 5 recorded failures per member.
     const { cookie: owner3 } = await enter('o');
     const burst = await Promise.all(
       Array.from({ length: 8 }, () => api('POST', '/connect/look', { cookie: owner3, body: { code: 'BBBB-CCCC' } }, { CODE_LIMIT: unlimited })),
@@ -319,7 +320,7 @@ describe('connect an agent (/v1/connect, /app-api/connect/*, /connect.md, /lawh.
     expect((await agent(`/v1/projects/requests/${req.id}`, { token: fullKey })).status).toBe(202);
 
     // Non-owner manager cannot look up or approve a project creation request.
-    expect(await code(await api('POST', '/connect/look', { cookie: mgr, body: { code: req.code } }, { CODE_LIMIT: unlimited }))).toEqual([403, 'forbidden']);
+    expect(await code(await api('POST', '/connect/look', { cookie: mgr, body: { code: req.code } }, { CODE_LIMIT: unlimited }))).toEqual([404, 'not_found']);
     expect(await code(await api('POST', '/connect/answer', { cookie: mgr, body: { kind: 'project', id: req.id, code: req.code } }, { CODE_LIMIT: unlimited }))).toEqual([403, 'forbidden']);
 
     // Owner looks up code, edits the name/slug, and approves -> project created and key granted access!

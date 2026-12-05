@@ -1,3 +1,4 @@
+import { closeAllLive, closeLiveByTag } from '../api/live';
 import type { AppEnv } from '../../shared/env';
 import { ApiError, invalid } from '../../shared/errors';
 import { newId } from '../../shared/ids';
@@ -48,6 +49,7 @@ export async function setTeamsSwitch(ctx: SignedIn): Promise<Response> {
     if (String(error).includes('malformed JSON')) throw new ApiError('forbidden', 'Only the owner can do this.');
     throw error;
   }
+  if (!body.on) await closeLiveByTag(env, 'role:member');
   return Response.json({ teams: body.on });
 }
 
@@ -68,19 +70,7 @@ export async function setLiveSwitch(ctx: SignedIn): Promise<Response> {
     if (String(error).includes('malformed JSON')) throw new ApiError('forbidden', 'Only the owner can do this.');
     throw error;
   }
-  // When turning live pings off, immediately close all open project WebSockets across every project (paginated by slug) so clients drop to 30s polling right away.
-  if (!body.on) {
-    let after = '';
-    for (;;) {
-      const { results } = await env.DB.prepare('SELECT id, slug FROM projects WHERE slug > ? ORDER BY slug LIMIT 500').bind(after).all<{ id: string; slug: string }>();
-      if (results.length === 0) break;
-      await Promise.allSettled(
-        results.map((p) => env.LIVE.get(env.LIVE.idFromName(p.id)).fetch('https://live/close', { method: 'POST' })),
-      );
-      if (results.length < 500) break;
-      after = results[results.length - 1]!.slug;
-    }
-  }
+  if (!body.on) await closeAllLive(env);
   return Response.json({ live: body.on });
 }
 

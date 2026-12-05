@@ -6,6 +6,7 @@ import { origins } from '../../shared/origin';
 import { isOn } from '../../shared/switches';
 import { integer, onlyKeys, readJson, text } from '../api/body';
 import { mustChange } from '../api/idempotency';
+import { closeLiveByTag } from '../api/live';
 import type { SignedIn } from './router';
 import { auditStatement } from './session';
 import { ownerOnly, stillOwner } from './settings';
@@ -388,7 +389,6 @@ export async function cancelInvite(ctx: SignedIn): Promise<Response> {
          WHERE id = ?2 AND role = 'member' AND joined_at IS NULL AND removed_at IS NULL
            AND (
              EXISTS (SELECT 1 FROM members o WHERE o.id = ?3 AND o.role = 'owner' AND o.removed_at IS NULL)
-             OR created_by = ?3
              OR EXISTS (
                SELECT 1 FROM access_links l
                JOIN team_members b ON b.team_id = l.team_id AND b.member_id = ?3 AND b.level = 4
@@ -402,10 +402,6 @@ export async function cancelInvite(ctx: SignedIn): Promise<Response> {
   } catch (error) {
     if (String(error).includes('malformed JSON')) {
       if (!(await isOn(env.DB, 'teams'))) throw new ApiError('feature_off', 'This feature is off.');
-      const pending = await env.DB.prepare(
-        "SELECT 1 FROM members WHERE id = ? AND role = 'member' AND joined_at IS NULL AND removed_at IS NULL",
-      ).bind(memberId).first();
-      if (pending) throw new ApiError('forbidden', 'Your level does not allow this.');
       throw notFound();
     }
     throw error;
@@ -481,5 +477,6 @@ export async function removePerson(ctx: SignedIn): Promise<Response> {
     throw error;
   }
 
+  await closeLiveByTag(env, `member:${memberId}`);
   return new Response(null, { status: 204 });
 }

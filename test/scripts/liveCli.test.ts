@@ -1,6 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, symlinkSync, unlinkSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -36,11 +36,12 @@ function wsTextFrame(text: string): Buffer {
   return Buffer.concat([header, payload]);
 }
 
-async function startMockLiveServer() {
+async function startMockLiveServer(ticketUrl = (url: string, _count: number) => url) {
   const events: EventItem[] = [];
   let liveOn = true;
   const wsSockets = new Set<Socket>();
   let ticketRequests = 0;
+  let upgrades = 0;
   let headRequests = 0;
   const wsWaiters: (() => void)[] = [];
   const headWaiters: (() => void)[] = [];
@@ -69,7 +70,7 @@ async function startMockLiveServer() {
       const addr = server.address() as { port: number };
       res.writeHead(201, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({
-        url: `ws://127.0.0.1:${addr.port}/v1/events/live?ticket=test-ticket`,
+        url: ticketUrl(`ws://127.0.0.1:${addr.port}/v1/events/live?ticket=test-ticket`, ticketRequests),
         expiresAt: Date.now() + 60_000,
       }));
       return;
@@ -95,6 +96,7 @@ async function startMockLiveServer() {
   });
 
   server.on('upgrade', (req: IncomingMessage, socket: Socket) => {
+    upgrades++;
     const key = req.headers['sec-websocket-key'];
     if (!key) { socket.destroy(); return; }
     const accept = createHash('sha1').update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64');
@@ -123,6 +125,7 @@ async function startMockLiveServer() {
   return {
     baseUrl,
     events,
+    get upgrades() { return upgrades; },
     get ticketRequests() { return ticketRequests; },
     get headRequests() { return headRequests; },
     waitForWs: () => (wsSockets.size > 0 ? Promise.resolve() : new Promise<void>((r) => wsWaiters.push(r))),
@@ -209,6 +212,33 @@ describe('S20 CLI: lawh wait and lawh listen', () => {
     expect(await new Promise<number | null>((resolve) => pollChild.on('close', resolve))).toBe(0);
     expect(JSON.parse(pollOut.trim())).toMatchObject({ seq: pollEv.seq, type: 'page.status' });
   }, 15_000);
+
+  it('rejects an invalid live socket path and a symlinked cursor lock', async () => {
+    const srv = await startMockLiveServer((url, count) => [
+      url.replace('/v1/events/live', '/unexpected'),
+      url.replace('127.0.0.1', 'localhost'),
+      url.replace(/:\d+\//, ':1/'),
+      url.replace('ws:', 'wss:'),
+    ][(count - 1) % 4]!);
+    cleanups.push(() => srv.close());
+    const dir = mkdtempSync(join(tmpdir(), 'lawh-live-check-'));
+    cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+    const env = { ...process.env, LAWH_CURSOR_DIR: dir, LAWH_URL: srv.baseUrl, LAWH_KEY: 'fixture' };
+    const args = [cli, 'wait', '--project', 'one', '--poll-ms', '100', '--timeout', '2'];
+    const probe = join(dir, 'socket-probe.mjs');
+    writeFileSync(probe, `globalThis.WebSocket = class { constructor() { console.error('socket attempted'); } };`);
+    const run = await execFileAsync(process.execPath, ['--import', probe, ...args], { env }).catch((err) => ({ stderr: String(err.stderr) }));
+    expect(run.stderr).not.toContain('socket attempted');
+    expect(srv.ticketRequests).toBeGreaterThanOrEqual(4);
+    expect(srv.upgrades).toBe(0);
+    const lock = join(dir, readdirSync(dir).find((name) => name.endsWith('.lock'))!);
+    const target = join(dir, 'fixture');
+    writeFileSync(target, 'original');
+    unlinkSync(lock);
+    symlinkSync(target, lock);
+    await expect(execFileAsync(process.execPath, args, { env })).rejects.toThrow();
+    expect(readFileSync(target, 'utf8')).toBe('original');
+  });
 
   it('lawh listen runs the given command with shell: false, passes event JSON on stdin, and only advances cursor on exit 0', async () => {
     const srv = await startMockLiveServer();

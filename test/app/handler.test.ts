@@ -1,3 +1,4 @@
+import { appHeaders } from '../../src/app/headers';
 import { createExecutionContext } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { beforeEach, expect, it, vi } from 'vitest';
@@ -65,4 +66,12 @@ it.each([
     expect(log).toHaveBeenCalledOnce();
     expect(JSON.stringify(log.mock.calls)).not.toContain('private');
   } finally { log.mockRestore(); }
+});
+
+it('scopes fullscreen and resources to the app and applies HSTS over HTTPS', () => {
+  expect(appHeaders(env)['Strict-Transport-Security']).toBeUndefined();
+  const headers = appHeaders({ ...env, APP_ORIGIN: 'https://app.example' });
+  expect(headers['Strict-Transport-Security']).toBe('max-age=31536000; includeSubDomains');
+  expect(headers['Cross-Origin-Resource-Policy']).toBe('same-origin');
+  expect(headers['Permissions-Policy']).toContain('fullscreen=(self)');
 });

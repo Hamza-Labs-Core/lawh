@@ -251,6 +251,18 @@ describe('at the same moment', () => {
   const isCommit = (q: string) => q.includes('INSERT INTO page_versions');
   const commitWith = (DB: D1Database, uploadId: string) => call(`/v1/uploads/${uploadId}/commit`, { method: 'POST', token, idem: 'com' }, { DB });
 
+  it('rolls back a blob or commit when the agent is disabled just before the batch', async () => {
+    const { uploadId } = await json(await start(token, await manifest({ 'index.html': 'ok' })));
+    const disable = () => sql("UPDATE agents SET disabled_at=1 WHERE id='ao'");
+    const DB = before(disable, (q) => q.includes('INSERT INTO upload_blobs'));
+    expect(await code(await call(`/v1/uploads/${uploadId}/blobs/${await sha('ok')}`, { method: 'PUT', token, body: 'ok' }, { DB }))).toEqual([403, 'forbidden']);
+    expect(await rows('upload_blobs')).toBe(0);
+    await sql("UPDATE agents SET disabled_at=NULL WHERE id='ao'");
+    expect((await put(token, uploadId, 'ok')).status).toBe(204);
+    expect(await code(await commitWith(before(disable, isCommit), uploadId))).toEqual([403, 'forbidden']);
+    expect(await rows('pages')).toBe(0);
+  });
+
   it("keeps what another request changed in the page's details", async () => {
     await publish(token, { 'index.html': 'x' }, { page: { title: 'Old', tags: ['a'], status: 'in_review' } });
     const { uploadId } = await json(await start(token, await manifest({ 'index.html': 'x' }, { baseVersion: 1, page: {} })));
@@ -393,8 +405,6 @@ describe('what a publish may hold', () => {
     ['a decision without its question', (m) => { m.decisions = [{ key: 'k' }]; }],
     ...['/a.html', 'a//b.html', './a.html', 'a/../b.html', 'a\\b.html', '_lawh/a.html', '_LAWH/a.html', '', 'a\u0000.html', 'é.html', 'x/', '.', '..', `${'a'.repeat(508)}.html`]
       .map((path): [string, (m: Awaited<ReturnType<typeof manifest>>) => void] => [`the path ${JSON.stringify(path.slice(0, 20))}`, (m) => { m.files.push({ path, sha256: 'b'.repeat(64), bytes: 1 }); }]),
-    ...['a.pdf', 'a.exe', 'a', 'a.html.php', 'a.sh', 'a.zip'].map((path): [string, (m: Awaited<ReturnType<typeof manifest>>) => void] =>
-      [`the type of ${path}`, (m) => { m.files.push({ path, sha256: 'b'.repeat(64), bytes: 1 }); }]),
   ];
   it.each(bad)('refuses %s', async (_, change) => {
     const body = await manifest({ 'index.html': 'x' });
@@ -510,4 +520,28 @@ describe('clean-up', () => {
     await cleanUp(env, now + 25 * HOUR);
     expect((await commit(token, b.uploadId)).status).toBe(200);
   });
+});
+
+it.each(['a.pdf', 'a.exe', 'a', 'a.html.php', 'a.sh', 'a.zip', 'a.constructor', 'a.toString', 'a.__proto__'])(
+  'rejects the unsupported file type of %s', async (path) => {
+    expect(await code(await start(token, await manifest({ 'index.html': 'ok', [path]: 'x' })))).toEqual([400, 'invalid']);
+    expect(await rows('uploads')).toBe(0);
+  },
+);
+
+it('bounds outstanding uploads per key and project', async () => {
+  const body = await manifest({ 'index.html': 'ok' });
+  for (let i = 0; i < 10; i++) expect((await start(token, body)).status).toBe(201);
+  expect(await code(await start(token, body))).toEqual([429, 'rate_limited']);
+  expect((await start(token, body, 'two/pages/page')).status).toBe(201);
+  await sql('UPDATE uploads SET expires_at=1');
+  expect((await start(token, body)).status).toBe(201);
+});
+
+it('cleans multiple batches of expired uploads in one run', async () => {
+  await start(token, await manifest({ 'index.html': 'x' }));
+  await sql(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<101)
+    INSERT INTO uploads SELECT 'expired-' || i, project_id, slug, key_id, base_version, manifest_json, created_at, 1 FROM uploads, n`);
+  await cleanUp(env);
+  expect(await rows('uploads')).toBe(1);
 });

@@ -214,3 +214,11 @@ describe('what is found', () => {
     expect(written).toBeLessThan(100);
   });
 });
+
+it('limits tag filters by Unicode code point on both search and browse', async () => {
+  for (const query of ['', 'q=title&']) {
+    const url = '/v1/pages?' + query + 'tag=';
+    expect((await call(url + '🌻'.repeat(100), { token })).status).toBe(200);
+    expect(await code(await call(url + '🌻'.repeat(101), { token }))).toEqual([422, 'invalid']);
+  }
+});

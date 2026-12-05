@@ -47,6 +47,7 @@ export function normalizeHost(raw: unknown): string {
   if (host.length === 0 || host.length > 253 || !HOST_RE.test(host) || IPV4_RE.test(host) || RESERVED_SUFFIXES.some((s) => host.endsWith(s))) {
     throw invalid(`Invalid webhook host: ${raw.slice(0, 60)}`);
   }
+  if (URL.parse(`https://${host}`)?.hostname !== host) throw invalid('Invalid webhook hostname.');
   return host;
 }
 

@@ -122,7 +122,7 @@ describe('webhooks switch, allowlist, CRUD, and delivery', () => {
     const { cookie: owner } = await enter('o');
     await api('PUT', '/switches/webhooks', { cookie: owner, body: { on: true } });
 
-    for (const bad of ['localhost', '127.0.0.1', 'foo.local', 'bar.internal', 'https://hooks.example.com', 'hooks.example.com:8443', 'bad host', 'nodot']) {
+    for (const bad of ['localhost', '127.0.0.1', '127.1', '0177.0.0.1', '0x7f.0.0.1', 'foo.local', 'bar.internal', 'https://hooks.example.com', 'hooks.example.com:8443', 'bad host', 'nodot']) {
       expect(() => normalizeHost(bad), bad).toThrow();
     }
     const savedHosts = await json(await api('PUT', '/settings/webhook-hosts', { cookie: owner, body: { hosts: ['Hooks.Example.COM.', 'hooks.example.com'] } }));
@@ -191,14 +191,25 @@ describe('webhooks switch, allowlist, CRUD, and delivery', () => {
     await dispatchOutbox({ ...env, WEBHOOKS: queue });
     expect(sent).toMatchObject([{ webhookId: hook.id, eventSeq: 1 }, { webhookId: hook.id, eventSeq: 2 }]);
 
+    const cancel = vi.fn();
     // 1) A 302 redirect is NOT followed and triggers retry.
     const calls: { url: string; init: RequestInit }[] = [];
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       calls.push({ url: String(input), init: init ?? {} });
-      return new Response(null, { status: 302, headers: { Location: 'https://evil.example.com/' } });
+      return new Response(new ReadableStream({ cancel }), { status: 302, headers: { Location: 'https://evil.example.com/' } });
     });
-    const r1 = await deliverOne(env, hook.id, 1, 1, 1_700_000_000_000, sent[0]!.token);
+    const DB = new Proxy(env.DB, { get(target, key) {
+      if (key === 'batch') return async (statements: D1PreparedStatement[]) => {
+        await env.DB.prepare('UPDATE webhooks SET url=? WHERE id=?').bind('https://hooks.example.com/current', hook.id).run();
+        return target.batch(statements);
+      };
+      const value = Reflect.get(target, key);
+      return typeof value === 'function' ? value.bind(target) : value;
+    } });
+    const r1 = await deliverOne({ ...env, DB }, hook.id, 1, 1, 1_700_000_000_000, sent[0]!.token);
     expect(r1).toBe('retry');
+    expect(cancel).toHaveBeenCalledOnce();
+    expect(calls[0]!.url).toBe('https://hooks.example.com/current');
     expect(calls[0]!.init.redirect).toBe('manual');
     const sigHeader = new Headers(calls[0]!.init.headers).get('Lawh-Signature')!;
     const reqBody = String(calls[0]!.init.body);
@@ -399,4 +410,21 @@ describe('webhooks switch, allowlist, CRUD, and delivery', () => {
     expect(patched).toEqual({ id: hook.id, enabled: false, eventTypes: ['comment.created'] });
     expect((await one<{ enabled: number }>('SELECT enabled FROM webhooks WHERE id=?', hook.id))!.enabled).toBe(0);
   });
+});
+
+it('uses a fresh timestamp for each message in a delivery batch', async () => {
+  const { cookie } = await enter('o');
+  await api('PUT', '/switches/webhooks', { cookie, body: { on: true } });
+  await api('PUT', '/settings/webhook-hosts', { cookie, body: { hosts: ['hooks.example.com'] } });
+  const hook = await json(await api('POST', '/webhooks', { cookie, body: { project: 'one', url: 'https://hooks.example.com/rx', eventTypes: ['page.published'] } }));
+  for (const seq of [1, 2]) {
+    await sql(`INSERT INTO events(seq,project_id,type,subject_id,actor_type,actor_id,created_at) VALUES(${seq},'p1','page.published','page','agent','ao',1)`,
+      `INSERT INTO webhook_deliveries(webhook_id,event_seq,attempts,status,updated_at) VALUES('${hook.id}',${seq},0,'pending',1)`);
+  }
+  let now = 1700000000000;
+  vi.spyOn(Date, 'now').mockImplementation(() => now);
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(null, { status: 204 }));
+  const messages = [1, 2].map((eventSeq) => ({ body: { webhookId: hook.id, eventSeq }, attempts: 1, ack() { now += 5000; } }));
+  await handleWebhookQueue({ queue: 'lawh-webhooks', messages } as unknown as MessageBatch<WebhookMessage>, env);
+  expect(fetch.mock.calls.map(([, init]) => new Headers(init?.headers).get('Lawh-Signature')?.split(',')[0])).toEqual(['t=1700000000', 't=1700000005']);
 });

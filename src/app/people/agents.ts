@@ -1,3 +1,4 @@
+import { closeLiveByTag } from '../api/live';
 import { base64url, hmacHex, readSecret } from '../../shared/crypto';
 import { ApiError, conflict, invalid, notFound } from '../../shared/errors';
 import { newId } from '../../shared/ids';
@@ -201,6 +202,7 @@ export async function revokeKey(ctx: SignedIn): Promise<Response> {
       throw error;
     }
   }
+  await closeLiveByTag(env, `key:${id}`);
   return new Response(null, { status: 204 });
 }
 
@@ -222,6 +224,7 @@ export async function setAgentOff(ctx: SignedIn): Promise<Response> {
     if (String(error).includes('malformed JSON')) throw notFound();
     throw error;
   }
+  if (body.off) await closeLiveByTag(env, `agent:${id}`);
   return new Response(null, { status: 204 });
 }
 
@@ -266,6 +269,7 @@ export async function takeOverAgent(ctx: SignedIn): Promise<Response> {
         mustChange(env),
         auditStatement(env, person.memberId, 'agent.takeover', id),
       ]);
+      await closeLiveByTag(env, `agent:${id}`);
       const updated = (results[1]!.results as { name: string }[])[0];
       return Response.json({ id, name: updated?.name ?? fallback });
     } catch (error) {

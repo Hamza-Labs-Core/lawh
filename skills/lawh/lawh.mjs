@@ -1,17 +1,19 @@
 #!/usr/bin/env node
 // Lawh agent CLI — single file, zero dependencies, Node >= 22.
+import { isUtf8 } from 'node:buffer';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync, writeSync } from 'node:fs';
 import { hostname, homedir } from 'node:os';
 import { basename, dirname, join, relative, sep } from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 import { fileURLToPath } from 'node:url';
 
 const SERVICE = 'lawh-agent';
 const ACCOUNT = 'agents';
 
 function die(message, code = 1) {
-  process.stderr.write(`${message}\n`);
+  process.stderr.write(`${plain(message)}\n`);
   process.exit(code);
 }
 
@@ -152,9 +154,19 @@ function parseArgs(argv) {
   return { positional, flags, afterDash };
 }
 
+function assertSafeLawhOrigin(value) {
+  const url = new URL(value);
+  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  if (url.username || url.password || url.pathname !== '/' || url.search || url.hash ||
+      (url.protocol !== 'https:' && !(loopback && url.protocol === 'http:'))) {
+    throw new Error('Lawh URL must be an HTTPS origin (HTTP is allowed only on loopback).');
+  }
+  return url.origin;
+}
+
 function pickCredentials(flags) {
   if (process.env.LAWH_URL && process.env.LAWH_KEY) {
-    return { url: process.env.LAWH_URL.replace(/\/+$/, ''), key: process.env.LAWH_KEY, name: process.env.LAWH_AGENT || 'env' };
+    return { url: assertSafeLawhOrigin(process.env.LAWH_URL), key: process.env.LAWH_KEY, name: process.env.LAWH_AGENT || 'env' };
   }
   const store = readStore();
   const list = store.agents;
@@ -168,7 +180,7 @@ function pickCredentials(flags) {
   if (wantedName) matches = matches.filter((a) => a.name === wantedName);
   if (wantedClient && (!wantedName || matches.length > 1)) matches = matches.filter((a) => a.client === wantedClient);
 
-  if (matches.length === 1) return matches[0];
+  if (matches.length === 1) return { ...matches[0], url: assertSafeLawhOrigin(matches[0].url) };
   if (matches.length === 0) die(`No matching agent found. Saved agents: ${list.map((a) => `${a.name} (${a.client}, ${a.url})`).join(', ')}`);
   die(`Multiple agents match (${matches.map((a) => `${a.name} (${a.client}, ${a.url})`).join(', ')}). Pass --as <name>, --client <program>, or --url <url>.`);
 }
@@ -181,6 +193,7 @@ class ApiHttpError extends Error {
 }
 
 async function apiRequest(cred, method, path, { body, rawBody, idem = false, headers = {}, signal, throwOnHttpError = false } = {}) {
+  assertSafeLawhOrigin(cred.url);
   const reqHeaders = { Authorization: `Bearer ${cred.key}`, ...headers };
   if (idem) reqHeaders['Idempotency-Key'] = randomUUID();
   let payload;
@@ -190,7 +203,7 @@ async function apiRequest(cred, method, path, { body, rawBody, idem = false, hea
     reqHeaders['Content-Type'] = 'application/json';
     payload = JSON.stringify(body);
   }
-  const response = await fetch(`${cred.url}${path}`, { method, headers: reqHeaders, body: payload, signal });
+  const response = await fetch(`${cred.url}${path}`, { method, headers: reqHeaders, body: payload, redirect: 'manual', signal });
   if (response.status === 204) return null;
   const ct = response.headers.get('Content-Type') || '';
   if (!response.ok) {
@@ -250,6 +263,10 @@ function walkFiles(dir, rootDir = dir, acc = []) {
   return acc.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
 
+function plain(value) {
+  return stripVTControlCharacters(String(value)).replace(/[\x00-\x1f\x7f-\x9f\u2028\u2029]/g, ' ');
+}
+
 function printOut(data, asJson, human) {
   if (asJson) {
     process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
@@ -261,7 +278,7 @@ function printOut(data, asJson, human) {
 async function cmdConnect(positional, flags) {
   const rawUrl = positional[0];
   if (!rawUrl) die('Usage: lawh.mjs connect <url> [--client <name>] [--machine <name>] [--project <name>] [--slug <slug>] [--no-open]');
-  const baseUrl = rawUrl.replace(/\/+$/, '');
+  const baseUrl = assertSafeLawhOrigin(rawUrl);
   const client = String(flags.client || 'cli').slice(0, 40);
   const machine = String(flags.machine || hostname() || 'local').slice(0, 60);
   const secret = randomBytes(32).toString('base64url');
@@ -275,6 +292,7 @@ async function cmdConnect(positional, flags) {
   }
 
   const startRes = await fetch(`${baseUrl}/v1/connect`, {
+    redirect: 'error',
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -296,6 +314,7 @@ async function cmdConnect(positional, flags) {
   while (Date.now() < started.expiresAt + 10_000) {
     await new Promise((r) => setTimeout(r, intervalMs));
     const poll = await fetch(`${baseUrl}/v1/connect/${started.id}`, {
+      redirect: 'error',
       headers: { Authorization: `Bearer ${fullKey}` },
     });
     if (poll.status === 202) continue;
@@ -342,6 +361,7 @@ async function cmdProject(positional, flags) {
   while (Date.now() < started.expiresAt + 10_000) {
     await new Promise((r) => setTimeout(r, intervalMs));
     const poll = await fetch(`${cred.url}/v1/projects/requests/${encodeURIComponent(started.id)}`, {
+      redirect: 'error',
       headers: { Authorization: `Bearer ${cred.key}` },
     });
     if (poll.status === 202) continue;
@@ -372,14 +392,30 @@ function atomicReplaceFile(targetPath, content, mode) {
   try { chmodSync(targetPath, mode); } catch { /* Windows */ }
 }
 
+function shQuote(value) {
+  return "'" + value.replaceAll("'", "'\\''") + "'";
+}
+
 function renderLocalSkillFromConnectMd(connectMd, cliPath) {
-  const cliCmd = /\s/.test(cliPath) ? `node "${cliPath}"` : `node ${cliPath}`;
-  let out = connectMd.replace(
+  const cliCmd = `node ${shQuote(cliPath)}`;
+  const withCommands = connectMd.replaceAll('node lawh.mjs', () => cliCmd);
+  return withCommands.replace(
     /Download the zero-dependency Node \(>= 22\) client directly from this Lawh copy so it matches the server version:\s*\n\n```bash\ncurl -fsSL [^\n]+\nchmod \+x lawh\.mjs\n/,
-    `This skill bundles the zero-dependency Node (>= 22) client at \`${cliPath}\`. Run \`${cliCmd} update\` anytime to refresh it from your Lawh server.\n\n\`\`\`bash\n`,
+    () => `This skill bundles the zero-dependency Node (>= 22) client at \`${cliPath}\`. Run \`${cliCmd} update\` anytime to refresh it from your Lawh server.\n\n\`\`\`bash\n`,
   );
-  out = out.replaceAll('node lawh.mjs', cliCmd);
-  return out;
+}
+
+async function downloadUpdate(url) {
+  const res = await fetch(url, { cache: 'no-store', redirect: 'manual' });
+  if (!res.ok) throw new Error(`Could not download ${url} (HTTP ${res.status}).`);
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of res.body) {
+    size += chunk.byteLength;
+    if (size > 1024 * 1024) throw new Error('Update file exceeds 1 MiB.');
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString('utf8');
 }
 
 async function cmdUpdate(flags) {
@@ -391,20 +427,15 @@ async function cmdUpdate(flags) {
   } else {
     baseUrl = pickCredentials(flags).url.replace(/\/+$/, '');
   }
-  let parsedUrl;
-  try { parsedUrl = new URL(baseUrl); } catch { die(`Invalid Lawh URL: ${baseUrl}`); }
-  if (parsedUrl.protocol !== 'https:' && parsedUrl.protocol !== 'http:') {
-    die(`Invalid Lawh URL protocol: ${baseUrl}`);
+  baseUrl = assertSafeLawhOrigin(baseUrl);
+  if (!readStore().agents.some((agent) => URL.canParse(agent.url) && new URL(agent.url).origin === baseUrl)) {
+    die('Connect to this Lawh origin first or install via `lawh skill install`.');
   }
-
   const selfPath = fileURLToPath(import.meta.url);
-  const cliRes = await fetch(`${baseUrl}/lawh.mjs`, { cache: 'no-store' });
-  if (!cliRes.ok) die(`Could not download ${baseUrl}/lawh.mjs (HTTP ${cliRes.status}).`);
-  const cliCode = await cliRes.text();
-  if (!cliCode.startsWith('#!/usr/bin/env node')) {
-    die(`Unexpected response from ${baseUrl}/lawh.mjs (expected Lawh CLI script).`);
+  const cliCode = await downloadUpdate(`${baseUrl}/lawh.mjs`);
+  if (!/^#!\/usr\/bin\/env node\r?\n\/\/ Lawh agent CLI\b/.test(cliCode)) {
+    die('Unexpected response (expected Lawh CLI script).');
   }
-  atomicReplaceFile(selfPath, cliCode, 0o755);
 
   // If this CLI lives inside a skill folder (either `scripts/lawh.mjs` next to `../SKILL.md`, or alongside `SKILL.md`), refresh SKILL.md too.
   const dir = dirname(selfPath);
@@ -415,17 +446,15 @@ async function cmdUpdate(flags) {
     skillPath = join(dir, 'SKILL.md');
   }
 
-  let updatedSkill = false;
   if (skillPath) {
-    const mdRes = await fetch(`${baseUrl}/connect.md`, { cache: 'no-store' });
-    if (mdRes.ok) {
-      const mdText = await mdRes.text();
-      if (/^---\r?\nname:\s*lawh\r?\n/.test(mdText)) {
-        atomicReplaceFile(skillPath, renderLocalSkillFromConnectMd(mdText, selfPath), 0o644);
-        updatedSkill = true;
-      }
+    const md = await downloadUpdate(`${baseUrl}/connect.md`);
+    if (!/^---\r?\nname: lawh\r?\ndescription: [^\r\n]+\r?\n---\r?\n/.test(md)) {
+      die('Unexpected response (expected Lawh skill frontmatter).');
     }
+    atomicReplaceFile(skillPath, renderLocalSkillFromConnectMd(md, selfPath), 0o644);
   }
+  atomicReplaceFile(selfPath, cliCode, 0o755);
+  const updatedSkill = Boolean(skillPath);
 
   printOut(
     { url: baseUrl, cliPath: selfPath, skillPath: updatedSkill ? skillPath : null, updatedSkill },
@@ -453,6 +482,7 @@ async function cmdPublish(positional, flags) {
     baseVersion = Number(flags.base);
   } else {
     const check = await fetch(`${cred.url}/v1/projects/${encodeURIComponent(project)}/pages/${encodeURIComponent(slug)}`, {
+      redirect: 'error',
       headers: { Authorization: `Bearer ${cred.key}` },
     });
     if (check.status === 404) baseVersion = 0;
@@ -500,7 +530,7 @@ async function main() {
 
 Commands:
   connect <url> [--client <name>] [--machine <name>] [--project <name>] [--slug <slug>] [--no-open]
-  update [--url <url>] [--json]
+  update [--json]
   agents [--json]
   whoami [--json]
   projects [--json]
@@ -557,7 +587,7 @@ Commands:
     for (const k of ['project', 'status', 'tag', 'q', 'limit', 'cursor']) if (typeof flags[k] === 'string') q.set(k, flags[k]);
     const qs = q.toString();
     const data = await apiRequest(cred, 'GET', `/v1/pages${qs ? `?${qs}` : ''}`);
-    printOut(data, asJson, data.items.map((p) => `${p.project}/${p.slug}\t[${p.status}]\t${p.title}`).join('\n') || 'No pages.');
+    printOut(data, asJson, data.items.map((p) => `${plain(p.project)}/${plain(p.slug)}\t[${plain(p.status)}]\t${plain(p.title)}`).join('\n') || 'No pages.');
     return;
   }
 
@@ -598,17 +628,17 @@ Commands:
         version = String(page.currentVersion);
       }
       const fileUrl = `${cred.url}/v1/projects/${encodeURIComponent(project)}/pages/${encodeURIComponent(slug)}/versions/${encodeURIComponent(version)}/file?path=${encodeURIComponent(flags.file)}`;
-      const res = await fetch(fileUrl, { headers: { Authorization: `Bearer ${cred.key}` } });
+      const res = await fetch(fileUrl, { redirect: 'manual', headers: { Authorization: `Bearer ${cred.key}` } });
       if (!res.ok) {
         let detail = `HTTP ${res.status}`;
         try { const err = await res.json(); if (err?.message) detail = `${err.code || res.status}: ${err.message}`; } catch { /* ignore */ }
         die(detail);
       }
       const bytes = Buffer.from(await res.arrayBuffer());
+      const contentType = res.headers.get('Content-Type') || 'application/octet-stream';
+      const textType = /^(?:text\/|application\/(?:json|javascript|xml|xhtml\+xml|svg\+xml))/.test(contentType);
+      const textExt = /\.(?:html?|css|m?js|cjs|json|txt|md|markdown|csv|tsv|svg|xml|ya?ml)$/i.test(flags.file);
       if (asJson) {
-        const contentType = res.headers.get('Content-Type') || 'application/octet-stream';
-        const textType = /^(?:text\/|application\/(?:json|javascript|xml|xhtml\+xml|svg\+xml))/.test(contentType);
-        const textExt = /\.(?:html?|css|m?js|cjs|json|txt|md|markdown|csv|tsv|svg|xml|ya?ml)$/i.test(flags.file);
         let encoding = 'base64';
         let content = '';
         if (textType || textExt) {
@@ -633,28 +663,29 @@ Commands:
         }, true, '');
         return;
       }
-      process.stdout.write(bytes);
+      const untypedText = contentType.startsWith('application/octet-stream') && !bytes.includes(0) && isUtf8(bytes);
+      process.stdout.write(process.stdout.isTTY || textType || textExt || untypedText ? plain(bytes.toString('utf8')) : bytes);
       return;
     }
     const path = typeof flags.version === 'string'
       ? `/v1/projects/${encodeURIComponent(project)}/pages/${encodeURIComponent(slug)}/versions/${encodeURIComponent(flags.version)}`
       : `/v1/projects/${encodeURIComponent(project)}/pages/${encodeURIComponent(slug)}`;
     const data = await apiRequest(cred, 'GET', path);
-    printOut(data, asJson, `${data.title || `v${data.n}`} (${data.url || `${data.fileCount} files`})`);
+    printOut(data, asJson, plain(`${data.title || `v${data.n}`} (${data.url || `${data.fileCount} files`})`));
     return;
   }
 
   if (cmd === 'decisions') {
     if (typeof flags.id === 'string') {
       const data = await apiRequest(cred, 'GET', `/v1/decisions/${encodeURIComponent(flags.id)}`);
-      printOut(data, asJson, `${data.key} [${data.status}]: ${data.question}`);
+      printOut(data, asJson, plain(`${data.key} [${data.status}]: ${data.question}`));
       return;
     }
     const q = new URLSearchParams();
     for (const k of ['project', 'page', 'status', 'limit', 'cursor']) if (typeof flags[k] === 'string') q.set(k, flags[k]);
     const qs = q.toString();
     const data = await apiRequest(cred, 'GET', `/v1/decisions${qs ? `?${qs}` : ''}`);
-    printOut(data, asJson, data.items.map((d) => `${d.id}\t${d.key}\t[${d.status}]\t${d.question}`).join('\n') || 'No decisions.');
+    printOut(data, asJson, data.items.map((d) => `${plain(d.id)}\t${plain(d.key)}\t[${plain(d.status)}]\t${plain(d.question)}`).join('\n') || 'No decisions.');
     return;
   }
 
@@ -672,7 +703,7 @@ Commands:
       die('Usage: lawh.mjs comments --project <slug> | --page <pageId>');
     }
     const data = await apiRequest(cred, 'GET', path);
-    printOut(data, asJson, data.items.map((c) => `${c.id}\t[${c.authorType}${c.fromDecider ? ',decider' : ''}]\t${c.body}`).join('\n') || 'No comments.');
+    printOut(data, asJson, data.items.map((c) => `${plain(c.id)}\t[${plain(c.authorType)}${c.fromDecider === true ? ',decider' : ''}]\t${plain(c.body)}`).join('\n') || 'No comments.');
     return;
   }
 
@@ -733,17 +764,16 @@ function writeSavedCursor(file, seq) {
 }
 
 const FLOCK_HELPER = `
-import fcntl, json, os, signal, sys
+import fcntl, os, signal, stat, sys
 signal.signal(signal.SIGINT, signal.SIG_IGN)
 signal.signal(signal.SIGTERM, signal.SIG_IGN)
 path, pid = sys.argv[1], sys.argv[2]
 fd = None
 for _ in range(10):
-    cand = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
-    try:
-        os.chmod(path, 0o600)
-    except OSError:
-        pass
+    cand = os.open(path, os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    if not stat.S_ISREG(os.fstat(cand).st_mode):
+        sys.exit("Cursor lock must be a regular file.")
+    os.fchmod(cand, 0o600)
     try:
         fcntl.flock(cand, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
@@ -755,7 +785,7 @@ for _ in range(10):
         os.close(cand)
         sys.exit(2)
     try:
-        st_path = os.stat(path)
+        st_path = os.lstat(path)
         st_fd = os.fstat(cand)
         if st_path.st_ino == st_fd.st_ino and st_path.st_dev == st_fd.st_dev:
             fd = cand
@@ -1112,6 +1142,7 @@ async function cmdWatch(mode, cred, flags, command) {
       void (async () => {
         try {
           const res = await fetch(`${cred.url}/v1/events/ticket`, {
+            redirect: 'error',
             method: 'POST',
             headers: { Authorization: `Bearer ${cred.key}`, 'Content-Type': 'application/json' },
             body: JSON.stringify({ project: s.slug }),
@@ -1127,7 +1158,14 @@ async function cmdWatch(mode, cred, flags, command) {
           }
           const { url: wsUrl } = await res.json();
           if (stopping) return;
-          const ws = new WebSocket(wsUrl);
+          const endpoint = new URL(wsUrl);
+          const origin = new URL(assertSafeLawhOrigin(cred.url));
+          if (endpoint.protocol !== (origin.protocol === 'https:' ? 'wss:' : 'ws:') ||
+              endpoint.host !== origin.host || endpoint.pathname !== '/v1/events/live' ||
+              endpoint.username || endpoint.password || endpoint.hash) {
+            throw new Error('Invalid Lawh live endpoint.');
+          }
+          const ws = new WebSocket(endpoint);
           s.ws = ws;
           s.wsOpen = false;
           ws.addEventListener('open', () => {

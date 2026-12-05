@@ -118,7 +118,7 @@ export const peopleRoutes: PeopleRoute[] = [
   person('POST', '/connect/look', false, lookAtConnect),
   person('POST', '/connect/answer', false, answerConnect),
   person('POST', '/live/ticket', false, getPersonLiveTicket),
-  open('GET', '/live', false, connectPersonLive),
+  person('GET', '/live', false, connectPersonLive),
 ];
 
 const find = (request: Request) => {

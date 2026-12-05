@@ -1,6 +1,7 @@
 // Lawh's own export for `lawh destroy`: ZIP of JSON rows + page files, without the search index.
 import { randomBytes } from 'node:crypto';
-import { createWriteStream, existsSync, mkdirSync, realpathSync, renameSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, openSync, realpathSync, renameSync, unlinkSync } from 'node:fs';
+import { pipeline } from 'node:stream/promises';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
@@ -225,27 +226,15 @@ export async function exportInstance({ cf, accountId, dbId, bucketName, exportDi
     }
   }
 
-  let totalBytes = 0;
-  const out = createWriteStream(tmpPath, { mode: 0o600 });
+  const fd = openSync(tmpPath, 'wx', 0o600);
+  const out = createWriteStream(tmpPath, { fd });
   try {
-    for await (const chunk of streamZip(entries())) {
-      totalBytes += chunk.byteLength;
-      if (!out.write(chunk)) {
-        await new Promise((resolve, reject) => {
-          out.once('drain', resolve);
-          out.once('error', reject);
-        });
-      }
-    }
-    await new Promise((resolve, reject) => {
-      out.end(() => resolve());
-      out.once('error', reject);
-    });
+    await pipeline(streamZip(entries()), out);
     renameSync(tmpPath, zipPath);
   } catch (err) {
-    out.destroy();
+    unlinkSync(tmpPath);
     throw err;
   }
 
-  return { zipPath, tables: EXPORT_TABLES.map(([t]) => t), fileCount, bytes: totalBytes };
+  return { zipPath, tables: EXPORT_TABLES.map(([t]) => t), fileCount, bytes: out.bytesWritten };
 }

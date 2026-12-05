@@ -41,7 +41,10 @@ interface KeyRow {
 export async function authenticate(request: Request, env: AppEnv, ctx: ExecutionContext): Promise<Caller> {
   const match = KEY.exec(request.headers.get('Authorization') ?? '');
   const now = Date.now();
+  const address = request.headers.get('CF-Connecting-IP') ?? 'unknown';
   if (match) {
+    // A coarse address budget before D1, separate from the tighter failure-only budget.
+    if (!(await env.KEY_LIMIT.limit({ key: `pre-auth:${address}` })).success) throw new ApiError('rate_limited', 'Too many requests.');
     const [, keyId, secret] = match as unknown as [string, string, string];
     const row = await env.DB.prepare(
       `SELECT k.secret_hmac, k.scopes_json, k.all_projects, k.expires_at, k.last_used_at, k.agent_id, a.name agent_name, a.member_id, m.role
@@ -66,7 +69,6 @@ export async function authenticate(request: Request, env: AppEnv, ctx: Execution
     }
   }
   // Only failures count, and after the lookup, so agents behind one address can't lock each other out.
-  const address = request.headers.get('CF-Connecting-IP') ?? 'unknown';
   if (!(await env.AUTH_LIMIT.limit({ key: address })).success) throw new ApiError('rate_limited', 'Too many requests.');
   throw new ApiError('unauthorized', 'A valid agent key is needed.');
 }

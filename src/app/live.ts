@@ -4,6 +4,7 @@ import { errorResponse } from '../shared/errors';
 import { isOn } from '../shared/switches';
 
 const MAX_CONNECTION_MS = 3_600_000;
+const MAX_PER_PROJECT = 500;
 const MAX_PER_KEY = 5;
 
 interface SocketMeta {
@@ -78,12 +79,17 @@ export class LiveProject extends DurableObject<AppEnv> {
       return new Response(null, { status: 204 });
     }
 
-    if (request.method === 'POST' && url.pathname === '/close') {
+    if (request.method === 'POST' && (url.pathname === '/close' || url.pathname === '/close-tag')) {
+      const tag = url.pathname === '/close-tag' ? url.searchParams.get('tag') : undefined;
+      if (tag === null || tag === '') return errorResponse('invalid', 'Missing socket tag.');
       this.closeGeneration++;
       for (const ws of this.ctx.getWebSockets()) {
+        const tags = this.ctx.getTags(ws);
+        // Connections accepted before subject tagging cannot be safely attributed.
+        if (tag && tags.some((t) => t.startsWith('role:')) && !tags.includes(tag)) continue;
         this.closeSocket(ws, 1000, 'live_off');
       }
-      await this.ctx.storage.deleteAlarm();
+      if (!tag) await this.ctx.storage.deleteAlarm();
       return new Response(null, { status: 204 });
     }
 
@@ -93,35 +99,53 @@ export class LiveProject extends DurableObject<AppEnv> {
       }
       // Recheck the live switch AND track closeGeneration across the external D1 await so `/close` interleaving during input-gate suspension can never accept a socket.
       const genBefore = this.closeGeneration;
-      if (!(await isOn(this.env.DB, 'live')) || this.closeGeneration !== genBefore) {
+      const keyId = request.headers.get('X-Lawh-Key-Id');
+      const project = request.headers.get('X-Lawh-Project');
+      if (!keyId || !project) return errorResponse('unauthorized', 'Missing ticket subject.');
+      const session = request.headers.get('X-Lawh-Session');
+      const subject = session
+        ? this.env.DB.prepare(`SELECT s.expires_at, m.role, m.id AS member, NULL AS agent
+            FROM sessions s JOIN members m ON m.id = s.member_id
+            WHERE s.token_sha256 = ?1 AND m.removed_at IS NULL AND EXISTS (SELECT 1 FROM projects WHERE id = ?2)
+            AND (m.role = 'owner' OR EXISTS (SELECT 1 FROM project_access WHERE member_id = m.id AND project_id = ?2 AND level >= 1))`).bind(session, project)
+        : this.env.DB.prepare(`SELECT k.expires_at, m.role, m.id AS member, a.id AS agent
+            FROM agent_keys k JOIN agents a ON a.id = k.agent_id JOIN members m ON m.id = a.member_id
+            WHERE k.id = ?1 AND k.revoked_at IS NULL AND a.disabled_at IS NULL AND m.removed_at IS NULL
+            AND EXISTS (SELECT 1 FROM projects WHERE id = ?2)
+            AND ((m.role = 'owner' AND k.all_projects = 1) OR EXISTS (SELECT 1 FROM agent_key_projects WHERE key_id = k.id AND project_id = ?2))
+            AND (m.role = 'owner' OR EXISTS (SELECT 1 FROM project_access WHERE member_id = m.id AND project_id = ?2 AND level = 4))`).bind(keyId, project);
+      const [principal, instance, live, teams] = await Promise.all([
+        subject.first<{ expires_at: number; role: string; member: string; agent: string | null }>(),
+        isOn(this.env.DB, 'instance'), isOn(this.env.DB, 'live'), isOn(this.env.DB, 'teams'),
+      ]);
+      if (!instance || !live || this.closeGeneration !== genBefore || (principal && principal.role !== 'owner' && !teams)) {
         return errorResponse('feature_off', 'This feature is off.');
       }
-      const keyId = request.headers.get('X-Lawh-Key-Id')?.trim() ?? '';
-      if (!keyId) return errorResponse('unauthorized', 'Missing key id.');
-      const rawExp = request.headers.get('X-Lawh-Expires-At');
-      const requestedExp = rawExp === null ? NaN : Number(rawExp);
-      if (!Number.isSafeInteger(requestedExp) || requestedExp <= now) {
-        return errorResponse('unauthorized', 'Ticket or key expired.');
-      }
-      const expiresAt = Math.min(requestedExp, now + MAX_CONNECTION_MS);
+      if (!principal || principal.expires_at <= Date.now()) return errorResponse('unauthorized', 'Invalid or expired ticket subject.');
+      const expiresAt = Math.min(principal.expires_at, now + MAX_CONNECTION_MS);
 
       // Enforce at most 5 active connections per key in one project, pruning any expired ones first.
-      const existing = this.ctx.getWebSockets(`key:${keyId}`);
-      let active = 0;
+      const existing = this.ctx.getWebSockets();
+      let active = 0, total = 0;
       for (const ws of existing) {
-        if (this.readMeta(ws).expiresAt <= now) {
+        const meta = this.readMeta(ws);
+        if (meta.expiresAt <= now) {
           this.closeSocket(ws, 1000, 'expired');
         } else {
-          active++;
+          total++;
+          if (meta.keyId === keyId) active++;
         }
       }
+      if (total >= MAX_PER_PROJECT) return errorResponse('rate_limited', 'Too many live connections in this project.');
       if (active >= MAX_PER_KEY) {
         return errorResponse('rate_limited', `At most ${MAX_PER_KEY} live connections per key in one project.`);
       }
 
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair) as [WebSocket, WebSocket];
-      this.ctx.acceptWebSocket(server, [`key:${keyId}`, `exp:${expiresAt}`]);
+      const tags = [session ? keyId : `key:${keyId}`, `role:${principal.role}`, `member:${principal.member}`];
+      if (principal.agent) tags.push(`agent:${principal.agent}`);
+      this.ctx.acceptWebSocket(server, tags);
       server.serializeAttachment({ keyId, expiresAt } satisfies SocketMeta);
       await this.rescheduleAlarm(now);
       return new Response(null, { status: 101, webSocket: client });

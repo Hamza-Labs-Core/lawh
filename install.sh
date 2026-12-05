@@ -6,6 +6,7 @@
 #   LAWH_HOME        Install directory (default: $HOME/.lawh)
 #   LAWH_BIN_DIR     Bin directory for `lawh` wrapper (default: $HOME/.local/bin)
 #   LAWH_REPO        GitHub repository owner/name (default: Hamza-Labs-Core/lawh)
+#   LAWH_SHA256      Expected lowercase SHA-256 digest of the release archive (optional)
 #   LAWH_VERSION     Release tag or "latest" (default: latest)
 #   LAWH_TARBALL_URL Direct tarball URL (https://, file://, or http://localhost|127.0.0.1)
 set -euo pipefail
@@ -27,7 +28,6 @@ command -v node >/dev/null 2>&1 || die "Node.js >= 22.12.0 is required. Install 
 if ! node -e 'const [maj, min] = process.versions.node.split(".").map(Number); if (maj < 22 || (maj === 22 && min < 12)) process.exit(1);'; then
   die "Node.js >= 22.12.0 is required (found $(node -v))."
 fi
-command -v tar >/dev/null 2>&1 || die "tar is required."
 command -v python3 >/dev/null 2>&1 || die "python3 is required for safe install locking."
 
 # Normalize install paths to canonical absolute paths so relative paths work from any directory.
@@ -96,9 +96,9 @@ curl_fetch() {
   shift
   if is_loopback_http "$url"; then
     # Disallow redirects on loopback HTTP so a local test server cannot redirect to non-loopback HTTP.
-    curl -fsS --max-redirs 0 --proto '=http' -H "User-Agent: lawh-installer" "$@" -- "$url"
+    curl -fsS --max-filesize 104857600 --max-redirs 0 --proto '=http' -H "User-Agent: lawh-installer" "$@" -- "$url"
   else
-    curl -fsSL --proto '=https' --proto-redir '=https' -H "User-Agent: lawh-installer" "$@" -- "$url"
+    curl -fsSL --max-filesize 104857600 --proto '=https' --proto-redir '=https' -H "User-Agent: lawh-installer" "$@" -- "$url"
   fi
 }
 
@@ -357,23 +357,60 @@ case "$TARBALL_URL" in
     ;;
 esac
 
-# Reject path traversal or absolute paths in archive entries before extracting.
-TAR_LIST="$(tar -tzf "$ARCHIVE" 2>/dev/null)" || die "Failed to read Lawh release archive."
-printf '%s\n' "$TAR_LIST" | node -e '
-  const fs = require("node:fs");
-  const lines = fs.readFileSync(0, "utf8").split(/\r?\n/).filter(Boolean);
-  if (lines.length === 0) { console.error("Release archive is empty."); process.exit(1); }
-  for (const entry of lines) {
-    if (entry.startsWith("/") || entry.split("/").includes("..")) {
-      console.error(`Unsafe path in release archive: ${entry}`);
-      process.exit(1);
-    }
-  }
-' || exit 1
-
 mkdir -p "$STAGING/app"
-tar -xzf "$ARCHIVE" -C "$STAGING/app" --strip-components=1 \
-  || die "Failed to extract Lawh release archive."
+python3 - "$ARCHIVE" "$STAGING/app" <<'PYTHON'
+import gzip
+import hashlib
+import hmac
+import os
+import re
+import shutil
+import sys
+import tarfile
+import tempfile
+
+archive, root = sys.argv[1], os.path.realpath(sys.argv[2])
+if "LAWH_SHA256" in os.environ:
+    expected = os.environ["LAWH_SHA256"]
+    digest = hashlib.sha256()
+    with open(archive, "rb") as source:
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(chunk)
+    if not re.fullmatch("[a-f0-9]{64}", expected) or not hmac.compare_digest(expected, digest.hexdigest()):
+        sys.exit("Lawh release SHA-256 mismatch.")
+
+# Bound the whole tar stream too: extended headers and padding are invisible to member iteration.
+limit = 268435456
+with gzip.open(archive, "rb") as source, tempfile.TemporaryFile(dir=root) as raw:
+    for chunk in iter(lambda: source.read(1024 * 1024), b""):
+        if raw.tell() + len(chunk) > limit + 16 * 1024 * 1024:
+            sys.exit("Release archive exceeds expanded size limit.")
+        raw.write(chunk)
+    raw.seek(0)
+    total = 0
+    with tarfile.open(fileobj=raw, mode="r:") as tar:
+        for count, member in enumerate(tar, 1):
+            total += member.size
+            if count > 10000 or member.size < 0 or total > limit:
+                sys.exit("Release archive exceeds extraction limits.")
+            if member.type not in (tarfile.REGTYPE, tarfile.AREGTYPE, tarfile.DIRTYPE) or member.sparse is not None:
+                sys.exit("Unsupported release archive entry type.")
+            parts = member.name.split("/")
+            if os.path.isabs(member.name) or ".." in parts:
+                sys.exit("Unsafe path in release archive.")
+            if len(parts) == 1:
+                continue  # --strip-components=1 leaves no output path.
+            dest = os.path.realpath(os.path.join(root, *parts[1:]))
+            if os.path.commonpath([root, dest]) != root:
+                sys.exit("Unsafe path in release archive.")
+            if member.isdir():
+                os.makedirs(dest, exist_ok=True)
+            else:
+                os.makedirs(os.path.dirname(dest), exist_ok=True)
+                with tar.extractfile(member) as source_file, open(dest, "xb") as target:
+                    shutil.copyfileobj(source_file, target)
+                    os.fchmod(target.fileno(), 0o755 if member.mode & 0o111 else 0o644)
+PYTHON
 
 # Validate required files and package metadata BEFORE touching the live installation.
 [ -f "$STAGING/app/package.json" ] && [ ! -L "$STAGING/app/package.json" ] \
@@ -471,7 +508,8 @@ else
 #!/usr/bin/env bash
 set -euo pipefail
 REPO="${LAWH_REPO:-Hamza-Labs-Core/lawh}"
-curl -fsSL --proto '=https' --proto-redir '=https' -- "https://raw.githubusercontent.com/${REPO}/main/install.sh" | bash
+[[ "$REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ && "$REPO" != *..* ]] || { echo "Invalid LAWH_REPO" >&2; exit 1; }
+curl -fsSL --max-filesize 104857600 --proto '=https' --proto-redir '=https' -- "https://raw.githubusercontent.com/${REPO}/main/install.sh" | bash
 EOF
 fi
 chmod 700 "$TMP_INSTALLER"

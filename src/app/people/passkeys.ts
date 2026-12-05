@@ -6,8 +6,10 @@ import { newId } from '../../shared/ids';
 import { origins } from '../../shared/origin';
 import { membersAllowed } from '../../shared/switches';
 import { isObject, onlyKeys, readJson } from '../api/body';
+import { mustChange } from '../api/idempotency';
+import { closeLiveByTag, liveSessionTag } from '../api/live';
 import type { AppContext, SignedIn } from './router';
-import { auditStatement, deviceLabel, newSession, sessionCookie } from './session';
+import { auditStatement, deviceLabel, limitPublicStart, newSession, sessionCookie } from './session';
 
 const FIVE_MINUTES = 300_000;
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
@@ -33,6 +35,7 @@ async function takeChallenge(env: AppEnv, id: unknown, purpose: 'register' | 'si
 // ---- Signing in
 
 export async function signInOptions(ctx: AppContext): Promise<Response> {
+  await limitPublicStart(ctx.request, ctx.env, 'sign-in');
   const options = await generateAuthenticationOptions({ rpID: rp(ctx.env).id, userVerification: 'required' });
   return Response.json({ challengeId: await saveChallenge(ctx.env, 'sign_in', null, options.challenge), options });
 }
@@ -60,7 +63,7 @@ export async function signIn(ctx: AppContext): Promise<Response> {
   await env.DB.batch([
     // Two sign-ins at once must not take the counter back.
     env.DB.prepare('UPDATE passkeys SET sign_count = MAX(sign_count, ?), last_used_at = ? WHERE credential_id = ?').bind(result.authenticationInfo.newCounter, Date.now(), key.credential_id),
-    session.statement,
+    ...session.statements,
     auditStatement(env, key.member_id, 'session.start', null),
   ]).catch((error: unknown) => {
     // Removed, or the passkey replaced, at this moment.
@@ -104,6 +107,9 @@ export async function linkRegister(ctx: AppContext): Promise<Response> {
   onlyKeys(body, ['token', 'challengeId', 'response']);
   const link = await findLink(env, body.token);
   const credential = await verifyRegistration(ctx, body, link.member_id);
+  const priorSessions = link.kind === 'invite'
+    ? []
+    : (await env.DB.prepare('SELECT token_sha256 FROM sessions WHERE member_id = ?').bind(link.member_id).all<{ token_sha256: string }>()).results;
   const session = await newSession(env, ctx.request, link.member_id, { passkeyId: credential.id });
   try {
     // Re-check the `instance` and `teams` switches atomically inside the write batch so an in-flight invite or reset cannot finish after teams turns off.
@@ -115,7 +121,7 @@ export async function linkRegister(ctx: AppContext): Promise<Response> {
       ...switchGuard,
       env.DB.prepare('INSERT INTO passkeys(credential_id, member_id, public_key, sign_count, label, created_at, last_used_at, link_id) VALUES(?,?,?,?,?,?,?,?)')
         .bind(credential.id, link.member_id, credential.publicKey, credential.counter, deviceLabel(ctx.request), Date.now(), Date.now(), link.hash),
-      session.statement,
+      ...session.statements,
       auditStatement(env, link.member_id, `link.${link.kind}`, link.member_id),
     ]);
   } catch (error) {
@@ -123,6 +129,9 @@ export async function linkRegister(ctx: AppContext): Promise<Response> {
     if (msg.includes('malformed JSON')) throw new ApiError('feature_off', 'This feature is off.');
     if (/not allowed|UNIQUE constraint failed: passkeys/.test(msg)) throw notFound();
     throw error;
+  }
+  if (priorSessions.length) {
+    await Promise.all(priorSessions.map(async ({ token_sha256 }) => closeLiveByTag(env, `sess:${await liveSessionTag(env, token_sha256)}`)));
   }
   return new Response(null, { status: 204, headers: { 'Set-Cookie': sessionCookie(env, session.token) } });
 }
@@ -155,6 +164,7 @@ export async function listPasskeys(ctx: SignedIn): Promise<Response> {
 
 export async function addPasskeyOptions(ctx: SignedIn): Promise<Response> {
   const { env, person } = ctx;
+  if (!(await env.CODE_LIMIT.limit({ key: person.memberId })).success) throw new ApiError('rate_limited', 'Too many requests.');
   const { results } = await env.DB.prepare('SELECT credential_id FROM passkeys WHERE member_id = ?').bind(person.memberId).all<{ credential_id: string }>();
   if (results.length >= 20) throw invalid('At most 20 passkeys.');
   const options = await registrationOptions(env, person.memberId, person.name, results.map((k) => k.credential_id));
@@ -167,11 +177,13 @@ export async function addPasskey(ctx: SignedIn): Promise<Response> {
   const credential = await verifyRegistration(ctx, body, person.memberId);
   try {
     await env.DB.batch([
+      env.DB.prepare("SELECT CASE WHEN (SELECT COUNT(*) FROM passkeys WHERE member_id = ?) < 20 THEN 1 ELSE json('too_many') END").bind(person.memberId),
       env.DB.prepare('INSERT INTO passkeys(credential_id, member_id, public_key, sign_count, label, created_at, session_id) VALUES(?,?,?,?,?,?,?)')
         .bind(credential.id, person.memberId, credential.publicKey, credential.counter, deviceLabel(ctx.request), Date.now(), person.sessionId),
       auditStatement(env, person.memberId, 'passkey.add', null),
     ]);
   } catch (error) {
+    if (String(error).includes('malformed JSON')) return Response.json({ code: 'invalid', message: 'At most 20 passkeys.' }, { status: 400, headers: { 'Cache-Control': 'no-store' } });
     // The session ended, or a recovery ran, while the browser was asking.
     if (/not allowed|UNIQUE constraint failed: passkeys/.test(String(error))) throw unauthorized();
     throw error;
@@ -182,9 +194,20 @@ export async function addPasskey(ctx: SignedIn): Promise<Response> {
 /** Removing a passkey also ends the sessions it started. The last one stays. */
 export async function removePasskey(ctx: SignedIn): Promise<Response> {
   const { env, person } = ctx;
-  const gone = await env.DB.prepare('DELETE FROM passkeys WHERE credential_id = ? AND member_id = ? AND EXISTS (SELECT 1 FROM passkeys o WHERE o.member_id = ? AND o.credential_id <> ?) RETURNING credential_id')
-    .bind(ctx.params[0]!, person.memberId, person.memberId, ctx.params[0]!).first();
-  if (!gone) throw new ApiError('conflict', 'The last passkey can\'t be removed.');
-  await auditStatement(env, person.memberId, 'passkey.remove', null).run();
+  const credId = ctx.params[0]!;
+  const { results: endedSessions } = await env.DB.prepare('SELECT token_sha256 FROM sessions WHERE passkey_id = ? AND member_id = ?')
+    .bind(credId, person.memberId).all<{ token_sha256: string }>();
+  try {
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM passkeys WHERE credential_id = ? AND member_id = ? AND EXISTS (SELECT 1 FROM passkeys o WHERE o.member_id = ? AND o.credential_id <> ?)')
+        .bind(credId, person.memberId, person.memberId, credId),
+      mustChange(env),
+      auditStatement(env, person.memberId, 'passkey.remove', null),
+    ]);
+  } catch (error) {
+    if (String(error).includes('malformed JSON')) throw new ApiError('conflict', "The last passkey can't be removed.");
+    throw error;
+  }
+  await Promise.all(endedSessions.map(async ({ token_sha256 }) => closeLiveByTag(env, `sess:${await liveSessionTag(env, token_sha256)}`)));
   return new Response(null, { status: 204 });
 }

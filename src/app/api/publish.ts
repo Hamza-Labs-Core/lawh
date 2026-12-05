@@ -11,7 +11,7 @@ import { notifyLiveBySlug } from './live';
 import { type Project, projectById, projectBySlug } from './auth';
 import { integer, isObject, onlyKeys, readJson, text } from './body';
 import { idempotent, type Idempotent, mustChange, replay, type Stored, writeOnce } from './idempotency';
-import { eventStatement, type Meta, newPageId, pageJson, type PageRow, readMeta, tagStatements } from './pages';
+import { writeAccess, checkWriteError, eventStatement, type Meta, newPageId, pageJson, type PageRow, readMeta, tagStatements } from './pages';
 import { checkPath, isHtml, mediaType } from './paths';
 import type { Context } from './router';
 import { secretScanner } from './scan';
@@ -79,6 +79,9 @@ export async function startPublish(ctx: Context): Promise<Response> {
   const now = Date.now(), uploadId = newId('upl', now), expiresAt = now + UPLOAD_LIFE;
   const reply = { status: 201, json: { uploadId, missing: hashes.filter((h) => !have.has(h)), expiresAt } };
   const stored = await writeOnce(env, caller, idem, reply, [
+    writeAccess(ctx, project.id),
+    env.DB.prepare(`SELECT CASE WHEN (SELECT COUNT(*) FROM uploads WHERE key_id = ? AND project_id = ? AND expires_at > ?) < 10
+      THEN 1 ELSE json_extract('{}', 'open_upload_limit') END`).bind(caller.keyId, project.id, now),
     env.DB.prepare('INSERT INTO uploads(id, project_id, slug, key_id, base_version, manifest_json, created_at, expires_at) VALUES(?,?,?,?,?,?,?,?)')
       .bind(uploadId, project.id, slug, caller.keyId, baseVersion, JSON.stringify(manifest), now, expiresAt),
     // A blob cleaned up since the read above fails its foreign key, and with it the whole start.
@@ -86,7 +89,8 @@ export async function startPublish(ctx: Context): Promise<Response> {
     env.DB.prepare('UPDATE blobs SET unreferenced_at = NULL WHERE sha256 IN (SELECT value FROM json_each(?)) AND unreferenced_at IS NOT NULL').bind(reused),
   ]).catch((error: unknown) => {
     if (String(error).includes('FOREIGN KEY')) throw conflict('A file was cleaned up meanwhile. Start again.');
-    throw error;
+    if (String(error).includes('open_upload_limit')) throw new ApiError('rate_limited', 'Too many open uploads.');
+    return checkWriteError(error);
   });
   return Response.json(stored.json, { status: stored.status });
 }
@@ -158,6 +162,7 @@ export async function putBlob(ctx: Context): Promise<Response> {
   let winner: string | null = null;
   try {
     const statements = [
+      writeAccess(ctx, upload.project_id),
       ...(known ? [] : [env.DB.prepare('INSERT INTO blobs(sha256, r2_key, bytes, created_at) VALUES(?,?,?,?) ON CONFLICT(sha256) DO NOTHING').bind(sha256, r2Key, file.bytes, Date.now())]),
       env.DB.prepare('INSERT INTO upload_blobs(upload_id, sha256) VALUES(?,?) ON CONFLICT DO NOTHING').bind(upload.id, sha256),
       env.DB.prepare('INSERT INTO project_blobs(project_id, sha256) VALUES(?,?) ON CONFLICT DO NOTHING').bind(upload.project_id, sha256),
@@ -168,7 +173,7 @@ export async function putBlob(ctx: Context): Promise<Response> {
     winner = results.at(-1)!.results[0]?.r2_key ?? null;
   } catch (error) {
     if (String(error).includes('FOREIGN KEY')) throw conflict('The file or the upload was cleaned up meanwhile. Send it again.');
-    throw error;
+    checkWriteError(error);
   } finally {
     // Another upload of the same file won, or nothing was recorded: this object isn't the blob's.
     if (stored && winner !== r2Key) dropObject(ctx, r2Key);
@@ -221,7 +226,7 @@ async function commitNew(ctx: Context, idem: Idempotent): Promise<Stored> {
       return await commitOnce(ctx, upload, project, manifest, text, idem);
     } catch (error) {
       if (isConflict(error)) throw conflict('Someone published a newer version.');
-      if (!String(error).includes('malformed JSON')) throw error;
+      if (!String(error).includes('malformed JSON')) checkWriteError(error);
       // The page's details changed, or the upload was cleaned up, between the read and the write. Read both again.
       await findUpload(ctx);
       if (attempt === 5) throw conflict('The page keeps changing. Try again.');
@@ -245,6 +250,7 @@ async function commitOnce(ctx: Context, upload: UploadRow, project: Project, man
   const tags = [...(meta.tags ?? oldTags)].sort();
   const versionId = newId('ver', now);
   return writeOnce(env, caller, idem, { status: 200, json: pageJson(ctx, project, page, tags) }, [
+    writeAccess(ctx, project.id),
     env.DB.prepare('DELETE FROM upload_blobs WHERE upload_id = ?').bind(upload.id),
     env.DB.prepare('DELETE FROM uploads WHERE id = ? AND expires_at > ?').bind(upload.id, Date.now()),
     mustChange(env),
@@ -273,27 +279,33 @@ const DAY = 86_400_000, BATCH = 100;
 /** Hourly: old idempotency rows, expired uploads, and files nothing has used for a day. */
 export async function cleanUp(env: AppEnv, now = Date.now()): Promise<void> {
   await env.DB.prepare('DELETE FROM idempotency WHERE (key_id, idem_key) IN (SELECT key_id, idem_key FROM idempotency WHERE expires_at < ? LIMIT 5000)').bind(now).run();
-  const { results: uploads } = await env.DB.prepare('SELECT id FROM uploads WHERE expires_at < ? LIMIT ?').bind(now, BATCH).all<{ id: string }>();
-  for (const { id } of uploads) {
-    // Marked from the rows as they are in this transaction, so a file sent at this moment is marked too.
-    await env.DB.batch([
-      env.DB.prepare(`UPDATE blobs SET unreferenced_at = ? WHERE sha256 IN (SELECT sha256 FROM upload_blobs WHERE upload_id = ?) AND unreferenced_at IS NULL
-        AND NOT EXISTS (SELECT 1 FROM version_files f WHERE f.sha256 = blobs.sha256)
-        AND NOT EXISTS (SELECT 1 FROM upload_blobs u WHERE u.sha256 = blobs.sha256 AND u.upload_id <> ?)`).bind(now, id, id),
-      env.DB.prepare('DELETE FROM upload_blobs WHERE upload_id = ?').bind(id),
-      env.DB.prepare('DELETE FROM uploads WHERE id = ?').bind(id),
-    ]);
+  for (let batch = 0; batch < 10; batch++) {
+    const { results: uploads } = await env.DB.prepare('SELECT id FROM uploads WHERE expires_at < ? LIMIT ?').bind(now, BATCH).all<{ id: string }>();
+    for (const { id } of uploads) {
+      // Marked from the rows as they are in this transaction, so a file sent at this moment is marked too.
+      await env.DB.batch([
+        env.DB.prepare(`UPDATE blobs SET unreferenced_at = ? WHERE sha256 IN (SELECT sha256 FROM upload_blobs WHERE upload_id = ?) AND unreferenced_at IS NULL
+          AND NOT EXISTS (SELECT 1 FROM version_files f WHERE f.sha256 = blobs.sha256)
+          AND NOT EXISTS (SELECT 1 FROM upload_blobs u WHERE u.sha256 = blobs.sha256 AND u.upload_id <> ?)`).bind(now, id, id),
+        env.DB.prepare('DELETE FROM upload_blobs WHERE upload_id = ?').bind(id),
+        env.DB.prepare('DELETE FROM uploads WHERE id = ?').bind(id),
+      ]);
+    }
+    if (uploads.length < BATCH) break;
   }
-  const { results: old } = await env.DB.prepare('SELECT sha256 FROM blobs WHERE unreferenced_at < ? AND unreferenced_at IS NOT NULL LIMIT ?').bind(now - DAY, BATCH).all<{ sha256: string }>();
-  for (const { sha256 } of old) {
-    // The row goes first, and only while nothing uses it; then the object, whose key is never used again.
-    const [gone] = await env.DB.batch<{ r2_key: string }>([
-      env.DB.prepare(`DELETE FROM blobs WHERE sha256 = ? AND unreferenced_at < ? AND NOT EXISTS (SELECT 1 FROM version_files f WHERE f.sha256 = blobs.sha256)
-        AND NOT EXISTS (SELECT 1 FROM upload_blobs u WHERE u.sha256 = blobs.sha256) RETURNING r2_key`).bind(sha256, now - DAY),
-      // Still there means it is used: out of this queue.
-      env.DB.prepare('UPDATE blobs SET unreferenced_at = NULL WHERE sha256 = ? AND unreferenced_at < ?').bind(sha256, now - DAY),
-    ]);
-    const key = gone?.results[0]?.r2_key;
-    if (key) await env.FILES.delete(key);
+  for (let batch = 0; batch < 10; batch++) {
+    const { results: old } = await env.DB.prepare('SELECT sha256 FROM blobs WHERE unreferenced_at < ? AND unreferenced_at IS NOT NULL LIMIT ?').bind(now - DAY, BATCH).all<{ sha256: string }>();
+    for (const { sha256 } of old) {
+      // The row goes first, and only while nothing uses it; then the object, whose key is never used again.
+      const [gone] = await env.DB.batch<{ r2_key: string }>([
+        env.DB.prepare(`DELETE FROM blobs WHERE sha256 = ? AND unreferenced_at < ? AND NOT EXISTS (SELECT 1 FROM version_files f WHERE f.sha256 = blobs.sha256)
+          AND NOT EXISTS (SELECT 1 FROM upload_blobs u WHERE u.sha256 = blobs.sha256) RETURNING r2_key`).bind(sha256, now - DAY),
+        // Still there means it is used: out of this queue.
+        env.DB.prepare('UPDATE blobs SET unreferenced_at = NULL WHERE sha256 = ? AND unreferenced_at < ?').bind(sha256, now - DAY),
+      ]);
+      const key = gone?.results[0]?.r2_key;
+      if (key) await env.FILES.delete(key);
+    }
+    if (old.length < BATCH) break;
   }
 }
