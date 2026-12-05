@@ -1,4 +1,4 @@
-import { invalid } from '../../shared/errors';
+import { ApiError, invalid } from '../../shared/errors';
 
 // No PDF: the sandbox blocks PDF viewers. The type comes from here, never from the uploader.
 const MEDIA_TYPES: Record<string, string> = {
@@ -23,8 +23,20 @@ export function checkPath(path: unknown): string {
   return path;
 }
 
+class InvalidFileType extends ApiError {
+  constructor(path: string) {
+    super('invalid', "A file has a type that pages can't use.", { path });
+  }
+
+  override toResponse(): Response {
+    return Response.json({ code: this.code, message: this.message, details: this.details }, {
+      status: 400, headers: { 'Cache-Control': 'no-store' },
+    });
+  }
+}
+
 export function mediaType(path: string): string {
-  const type = MEDIA_TYPES[/\.([A-Za-z0-9]+)$/.exec(path)?.[1]?.toLowerCase() ?? ''];
-  if (!type) throw invalid('A file has a type that pages can\'t use.', { path });
-  return type;
+  const ext = /\.([A-Za-z0-9]+)$/.exec(path)?.[1]?.toLowerCase() ?? '';
+  if (!Object.hasOwn(MEDIA_TYPES, ext)) throw new InvalidFileType(path);
+  return MEDIA_TYPES[ext]!;
 }

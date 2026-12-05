@@ -18,16 +18,17 @@ function contentHeaders(env: ContentEnv): Record<string, string> {
       `img-src ${content} data: blob:`, `font-src ${content} data:`, `media-src ${content} blob:`, `connect-src ${content}`, "worker-src 'none'",
       "frame-src 'none'", "object-src 'none'", "base-uri 'none'", "form-action 'none'", `frame-ancestors ${app}`, "webrtc 'block'",
     ].join('; '),
+    ...(content.startsWith('https:') && { 'Strict-Transport-Security': 'max-age=31536000; includeSubDomains' }),
     'Referrer-Policy': 'no-referrer',
     'X-Content-Type-Options': 'nosniff',
-    'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), usb=(), payment=()',
+    'Permissions-Policy': 'fullscreen=(), autoplay=(), display-capture=(), picture-in-picture=(), publickey-credentials-create=(), publickey-credentials-get=(), camera=(), microphone=(), geolocation=(), usb=(), payment=()',
     // Safe: this host uses no cookies. Access comes only from the token in the address.
     'Access-Control-Allow-Origin': '*',
     'Cross-Origin-Resource-Policy': 'cross-origin',
     'X-Robots-Tag': 'noindex, nofollow',
     'X-DNS-Prefetch-Control': 'off',
     // So that a copy cached for the frame isn't used for a tab.
-    Vary: 'Sec-Fetch-Dest',
+    Vary: 'Sec-Fetch-Dest, Sec-Fetch-Mode',
   };
 }
 
@@ -39,7 +40,8 @@ interface FileRow { path: string | null; media_type: string; sha256: string; byt
 async function serve(request: Request, env: ContentEnv): Promise<Response> {
   if (request.method !== 'GET' && request.method !== 'HEAD') return notFound();
   // Only inside the app's frame: in its own tab a page has no parent whose frame-src keeps it from navigating away.
-  if (request.headers.get('Sec-Fetch-Dest') === 'document') return notFound();
+  const dest = request.headers.get('Sec-Fetch-Dest');
+  if (dest === 'document' || (request.headers.get('Sec-Fetch-Mode') === 'navigate' && dest !== 'iframe')) return notFound();
   const url = new URL(request.url);
   const match = /^\/([^/]+)\/(.+)$/.exec(url.pathname);
   if (!match) return notFound();

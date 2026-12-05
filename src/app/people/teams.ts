@@ -4,6 +4,7 @@ import { newId } from '../../shared/ids';
 import { isOn } from '../../shared/switches';
 import { integer, onlyKeys, readJson, text } from '../api/body';
 import { mustChange } from '../api/idempotency';
+import { closeLiveByTag } from '../api/live';
 import type { SignedIn } from './router';
 import { auditStatement } from './session';
 import { ownerOnly, stillOwner } from './settings';
@@ -266,6 +267,10 @@ export async function setTeamMemberLevel(ctx: SignedIn): Promise<Response> {
     if (msg.includes('malformed JSON')) throw notFound();
     throw error;
   }
+  if (level < MANAGER) {
+    const { results } = await env.DB.prepare('SELECT project_id FROM team_projects WHERE team_id = ?').bind(teamId).all<{ project_id: string }>();
+    if (results.length) await closeLiveByTag(env, `member:${memberId}`, results.map((r) => r.project_id));
+  }
   return Response.json({ teamId, memberId, level });
 }
 
@@ -305,6 +310,8 @@ export async function removeTeamMember(ctx: SignedIn): Promise<Response> {
     }
     throw error;
   }
+  const { results } = await env.DB.prepare('SELECT project_id FROM team_projects WHERE team_id = ?').bind(teamId).all<{ project_id: string }>();
+  if (results.length) await closeLiveByTag(env, `member:${memberId}`, results.map((r) => r.project_id));
   return new Response(null, { status: 204 });
 }
 
@@ -362,5 +369,6 @@ export async function removeTeamProject(ctx: SignedIn): Promise<Response> {
     }
     throw error;
   }
+  await closeLiveByTag(env, 'role:member', [project.id]);
   return new Response(null, { status: 204 });
 }

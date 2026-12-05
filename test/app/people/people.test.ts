@@ -91,7 +91,7 @@ describe('S18 people lifecycle, invites, resets, removal, and teams switch', () 
     });
   });
 
-  it('keeps expired invites in the list, lets inviter/team-manager/owner cancel them, and auto-cancels after 30 days', async () => {
+  it('keeps expired invites in the list, restricts cancellation to current managers and the owner, and auto-cancels after 30 days', async () => {
     const { cookie: owner } = await enter('o');
     const { cookie: mona } = await enter('m');
     await sql("INSERT INTO team_members(team_id, member_id, level, set_by, set_at) VALUES('t1', 'm', 4, 'o', 1)");
@@ -99,6 +99,15 @@ describe('S18 people lifecycle, invites, resets, removal, and teams switch', () 
     const inv1 = await json(await api('POST', '/people/invite', { cookie: owner, body: { name: 'ExpiredOne', teamId: 't1', level: 2 } }));
     const inv2 = await json(await api('POST', '/people/invite', { cookie: mona, body: { name: 'OldOne', teamId: 't1', level: 1 } }));
 
+    await sql(
+      "UPDATE team_members SET level=2 WHERE member_id='m'",
+      "INSERT INTO teams(id,name,created_at) VALUES('other','Other',1)",
+      "INSERT INTO team_members(team_id,member_id,level,set_by,set_at) VALUES('other','m',4,'o',1)",
+    );
+    for (const id of [inv1.id, inv2.id, 'missing']) {
+      expect(await code(await api('DELETE', `/people/${id}/invite`, { cookie: mona }))).toEqual([404, 'not_found']);
+    }
+    await sql("UPDATE team_members SET level=4 WHERE member_id='m' AND team_id='t1'");
     // Replace inv1's link with an already-expired invite link (access_links_fixed forbids UPDATE on expires_at) —
     // cleanUpPeople keeps it because the pending invite is < 30 days old!
     await sql(

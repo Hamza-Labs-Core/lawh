@@ -19,12 +19,12 @@ export async function seed(instance = true, teams = true): Promise<void> {
 }
 
 let calls = 0;
-export interface Call { body?: unknown; cookie?: string | undefined; headers?: Record<string, string> }
-export async function call(method: string, path: string, { body, cookie, headers }: Call = {}, bindings: Partial<Cloudflare.Env> = {}): Promise<Response> {
+export interface Call { body?: unknown; cookie?: string | undefined; headers?: Record<string, string>; fetchSite?: string | null }
+export async function call(method: string, path: string, { body, cookie, headers, fetchSite = 'same-origin' }: Call = {}, bindings: Partial<Cloudflare.Env> = {}): Promise<Response> {
   const ctx = createExecutionContext();
   const request = new Request(`http://localhost:8787${path}`, {
     method, ...(method !== 'GET' && method !== 'HEAD' && { body: JSON.stringify(body ?? {}) }),
-    headers: { Origin: 'http://localhost:8787', 'Sec-Fetch-Site': 'same-origin', 'CF-Connecting-IP': `ip-${calls++}`, ...(cookie && { Cookie: cookie }), ...headers },
+    headers: { Origin: 'http://localhost:8787', ...(fetchSite !== null && { 'Sec-Fetch-Site': fetchSite }), 'CF-Connecting-IP': `ip-${calls++}`, ...(cookie && { Cookie: cookie }), ...headers },
   });
   const response = await worker.fetch(request as Request<unknown, IncomingRequestCfProperties>, { ...env, ...bindings }, ctx);
   await waitOnExecutionContext(ctx);

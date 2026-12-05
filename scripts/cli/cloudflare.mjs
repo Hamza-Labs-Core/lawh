@@ -92,6 +92,12 @@ export function createCloudflareClient({
   refreshToken,
   fetchImpl = fetch,
 } = {}) {
+  const url = new URL(apiBase);
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  if (url.username || url.password || url.search || url.hash ||
+      (url.protocol !== 'https:' && !(local && url.protocol === 'http:'))) {
+    throw new Error('Cloudflare API base must use HTTPS (HTTP is allowed only on loopback).');
+  }
   const base = apiBase.replace(/\/+$/, '');
 
   async function resolveBearer() {
@@ -117,7 +123,7 @@ export function createCloudflareClient({
       const headers = { Authorization: `Bearer ${bearer}` };
       if (payload !== undefined) headers['Content-Type'] = 'application/json';
       try {
-        const res = await fetchImpl(`${base}${path}`, { method, headers, body: payload });
+        const res = await fetchImpl(`${base}${path}`, { method, headers, body: payload, redirect: 'manual', signal: AbortSignal.timeout(30_000) });
         if (raw) {
           if (!res.ok) {
             let msg = `Cloudflare API ${method} ${path} failed (${res.status})`;

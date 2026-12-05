@@ -4,8 +4,9 @@ import { ApiError, notFound } from '../../shared/errors';
 import { newId } from '../../shared/ids';
 import { membersAllowed } from '../../shared/switches';
 import { onlyKeys, readJson } from '../api/body';
+import { mustChange } from '../api/idempotency';
 import type { AppContext, SignedIn } from './router';
-import { auditStatement, deviceLabel, newSession, sessionCookie } from './session';
+import { auditStatement, deviceLabel, limitPublicStart, newSession, sessionCookie } from './session';
 
 const FIVE_MINUTES = 300_000;
 // No vowels, so no words; 20^8 codes.
@@ -23,6 +24,7 @@ const codeHmac = async (env: AppEnv, code: string): Promise<string> => hmacHex(a
 
 /** A device without a passkey asks to be signed in from one that has one. It keeps the secret and shows the code. */
 export async function startDevice(ctx: AppContext): Promise<Response> {
+  await limitPublicStart(ctx.request, ctx.env, 'device');
   const { env } = ctx, code = newCode(), secret = randomToken(), id = newId('dev'), now = Date.now();
   await env.DB.prepare('INSERT INTO device_approvals(id, code_hmac, secret_sha256, label, created_at, expires_at) VALUES(?,?,?,?,?,?)')
     .bind(id, await codeHmac(env, code), await sha256Hex(secret), deviceLabel(ctx.request), now, now + FIVE_MINUTES).run();
@@ -42,7 +44,7 @@ export async function claimDevice(ctx: AppContext): Promise<Response> {
   if (member?.role !== 'owner' && !(await membersAllowed(env.DB))) throw new ApiError('feature_off', 'This feature is off.');
   const session = await newSession(env, ctx.request, row.member_id, { approvalId: body.id });
   try {
-    await env.DB.batch([session.statement, auditStatement(env, row.member_id, 'session.device', body.id)]);
+    await env.DB.batch([...session.statements, auditStatement(env, row.member_id, 'session.device', body.id)]);
   } catch (error) {
     if (/not allowed|UNIQUE constraint failed: sessions/.test(String(error))) throw notFound();
     throw error;
@@ -54,7 +56,7 @@ export async function claimDevice(ctx: AppContext): Promise<Response> {
 export async function lookAtDevice(ctx: SignedIn): Promise<Response> {
   const { env, person } = ctx, { body } = await readJson(ctx.request);
   onlyKeys(body, ['code']);
-  if (!(await env.CODE_LIMIT.limit({ key: person.sessionId })).success) throw new ApiError('rate_limited', 'Too many codes. Wait a minute.');
+  if (!(await env.CODE_LIMIT.limit({ key: person.memberId })).success) throw new ApiError('rate_limited', 'Too many codes. Wait a minute.');
   if (typeof body.code !== 'string' || body.code.length > 40) throw notFound();
   const row = await env.DB.prepare('SELECT id, label, created_at FROM device_approvals WHERE code_hmac = ? AND expires_at > ? AND approved_at IS NULL')
     .bind(await codeHmac(env, body.code), Date.now()).first<{ id: string; label: string; created_at: number }>();
@@ -62,21 +64,23 @@ export async function lookAtDevice(ctx: SignedIn): Promise<Response> {
   return Response.json({ id: row.id, label: row.label, createdAt: row.created_at });
 }
 
-/** Needs the id, which only a right code gives, so approving isn't a guess and isn't limited. */
+/** Recheck the open approval in the same transaction as its audit record. */
 export async function approveDevice(ctx: SignedIn): Promise<Response> {
   const { env, person } = ctx, { body } = await readJson(ctx.request);
   onlyKeys(body, ['id', 'code']);
+  if (!(await env.CODE_LIMIT.limit({ key: person.memberId })).success) throw new ApiError('rate_limited', 'Too many codes. Wait a minute.');
   if (typeof body.id !== 'string' || typeof body.code !== 'string' || body.code.length > 40) throw notFound();
   const now = Date.now();
   const device = await env.DB.prepare('SELECT id, code_hmac FROM device_approvals WHERE id = ? AND expires_at > ? AND approved_at IS NULL').bind(body.id, now).first<{ id: string; code_hmac: string }>();
   if (!device || !equalInConstantTime(await codeHmac(env, body.code), device.code_hmac)) throw notFound();
   try {
     await env.DB.batch([
-      env.DB.prepare('UPDATE device_approvals SET approved_at = ?, member_id = ?, approver_session = ? WHERE id = ?').bind(now, person.memberId, person.sessionId, device.id),
+      env.DB.prepare('UPDATE device_approvals SET approved_at = ?, member_id = ?, approver_session = ? WHERE id = ? AND approved_at IS NULL AND expires_at > ?').bind(now, person.memberId, person.sessionId, device.id, Date.now()),
+      mustChange(env),
       auditStatement(env, person.memberId, 'device.approve', device.id),
     ]);
   } catch (error) {
-    if (String(error).includes('not allowed')) throw notFound();
+    if (/not allowed|malformed JSON/.test(String(error))) throw notFound();
     throw error;
   }
   return new Response(null, { status: 204 });

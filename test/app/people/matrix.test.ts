@@ -103,7 +103,7 @@ const MATRIX: MatrixRow[] = [
   { method: 'GET', pattern: '^/app-api/people$', request: () => ({ path: '/people' }), expected: [403, 403, 403, 403, 200, 200] },
   { method: 'POST', pattern: '^/app-api/people/invite$', request: (fx) => ({ path: '/people/invite', body: { name: 'New Person', teamId: fx.teamId, level: 2 } }), expected: [403, 403, 403, 403, 201, 201] },
   { method: 'POST', pattern: '^/app-api/people/([a-zA-Z0-9_-]{1,64})/invite-link$', request: (fx) => ({ path: `/people/${fx.pendingInviteId}/invite-link` }), expected: [403, 403, 403, 403, 200, 200] },
-  { method: 'DELETE', pattern: '^/app-api/people/([a-zA-Z0-9_-]{1,64})/invite$', request: (fx) => ({ path: `/people/${fx.ownerInviteId}/invite` }), expected: [403, 403, 403, 403, 204, 204] },
+  { method: 'DELETE', pattern: '^/app-api/people/([a-zA-Z0-9_-]{1,64})/invite$', request: (fx) => ({ path: `/people/${fx.ownerInviteId}/invite` }), expected: [404, 404, 404, 404, 204, 204] },
   { method: 'POST', pattern: '^/app-api/people/([a-zA-Z0-9_-]{1,64})/reset$', request: (fx) => ({ path: `/people/${fx.otherMemberId}/reset` }), expected: [403, 403, 403, 403, 403, 200] },
   { method: 'DELETE', pattern: '^/app-api/people/([a-zA-Z0-9_-]{1,64})$', request: (fx) => ({ path: `/people/${fx.otherMemberId}` }), expected: [403, 403, 403, 403, 403, 204] },
   { method: 'PUT', pattern: '^/app-api/switches/teams$', request: () => ({ path: '/switches/teams', body: { on: true } }), expected: [403, 403, 403, 403, 403, 200] },
@@ -150,7 +150,7 @@ const MATRIX: MatrixRow[] = [
 
   // Live WebSocket pings for browsers (ticket: viewer+; upgrade: ticket-authenticated)
   { method: 'POST', pattern: '^/app-api/live/ticket$', request: () => ({ path: '/live/ticket', body: { project: 'one' } }), expected: [404, 201, 201, 201, 201, 201] },
-  { method: 'GET', pattern: '^/app-api/live$', open: true, request: () => ({ path: '/live?ticket=invalid' }), expected: [401, 401, 401, 401, 401, 401] },
+  { method: 'GET', pattern: '^/app-api/live$', request: () => ({ path: '/live?ticket=invalid' }), expected: [401, 401, 401, 401, 401, 401] },
 ];
 
 async function setupFixture(): Promise<Fixture> {

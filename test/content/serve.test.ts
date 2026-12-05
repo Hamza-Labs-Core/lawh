@@ -1,3 +1,5 @@
+import { createExecutionContext } from 'cloudflare:test';
+import worker from '../../src/content';
 import { env, exports } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeContentToken, readContentToken } from '../../src/shared/contentToken';
@@ -82,11 +84,13 @@ describe('files', () => {
   });
 
   it('answers 404 to a tab of its own, and the file to everything else', async () => {
-    for (const path of ['index.html', 'app.js', '_lawh/bridge.js']) {
+    for (const path of ['index.html', '_lawh/viewer', 'app.js', '_lawh/bridge.js']) {
+      expect((await call(`/${token}/${path}`, { headers: { 'Sec-Fetch-Mode': 'navigate' } })).status).toBe(404);
+      expect((await call(`/${token}/${path}`, { headers: { 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Dest': 'iframe' } })).status).toBe(200);
       expect((await call(`/${token}/${path}`, { headers: { 'Sec-Fetch-Dest': 'document' } })).status).toBe(404);
       for (const dest of ['iframe', 'script', 'image', 'empty', 'font']) {
         const response = await call(`/${token}/${path}`, { headers: { 'Sec-Fetch-Dest': dest } });
-        expect([response.status, response.headers.get('Vary')]).toEqual([200, 'Sec-Fetch-Dest']);
+        expect([response.status, response.headers.get('Vary')]).toEqual([200, 'Sec-Fetch-Dest, Sec-Fetch-Mode']);
       }
     }
   });
@@ -199,4 +203,10 @@ describe('pages', () => {
       expect(headers.get('Set-Cookie'), path).toBeNull();
     }
   });
+});
+
+it('enables HSTS for HTTPS content origins, including error responses', async () => {
+  const response = await worker.fetch(new Request('https://content.example/'), { ...env, CONTENT_ORIGIN: 'https://content.example' }, createExecutionContext());
+  expect(response.headers.get('Strict-Transport-Security')).toBe('max-age=31536000; includeSubDomains');
+  expect((await call('/')).headers.get('Strict-Transport-Security')).toBeNull();
 });

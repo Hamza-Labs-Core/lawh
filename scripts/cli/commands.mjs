@@ -107,6 +107,7 @@ function readInitSecrets(root) {
 
 function writeInitSecrets(root, secrets) {
   atomicWriteJson(join(root, INIT_SECRETS_FILE), secrets, 0o600);
+  console.error(`Pending plaintext secrets in ${join(root, INIT_SECRETS_FILE)}. If interrupted, resume lawh init to complete setup.`);
 }
 
 function removeIfExists(filePath) {
@@ -130,7 +131,21 @@ async function resolveAccount(cf, cfg, { env = process.env, prompt }) {
   return accounts[idx].id;
 }
 
-export async function runInit({
+export async function runInit(options) {
+  const path = join(options.root, INIT_SECRETS_FILE);
+  const warn = () => {
+    if (existsSync(path)) console.error(`Plaintext init secrets remain in ${path}. Resume lawh init to finish uploading and remove them.`);
+  };
+  process.once('exit', warn);
+  try {
+    return await initialize(options);
+  } finally {
+    process.off('exit', warn);
+    warn();
+  }
+}
+
+async function initialize({
   root,
   cf,
   prompt,

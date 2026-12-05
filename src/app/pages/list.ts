@@ -64,6 +64,7 @@ export async function listPageRows(env: AppEnv, url: URL, projects: Project[] | 
   const query = url.searchParams, limit = pageLimit(url), status = query.get('status');
   if (status !== null) oneOf(status, 'status', STATUSES);
   const tag = query.get('tag')?.trim().normalize('NFC') ?? null;
+  if (tag && [...tag].length > 100) throw invalid('tag must be text of at most 100 characters.');
   const q = query.get('q');
   if (q !== null) {
     if ([...q].length > 100) throw invalid('q must be text of at most 100 characters.');

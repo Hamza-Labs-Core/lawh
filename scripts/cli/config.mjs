@@ -1,6 +1,6 @@
 // Config file management and Wrangler config generation for self-hosted Lawh instances.
 import { randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, openSync, unlinkSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 export const CONFIG_FILE = 'lawh.config.json';
@@ -41,13 +41,25 @@ export function defaultConfig() {
   };
 }
 
+function atomicWriteFile(filePath, content, mode) {
+  mkdirSync(dirname(filePath), { recursive: true, mode: 0o700 });
+  const tmp = `${filePath}.${process.pid}.${randomBytes(8).toString('hex')}.tmp`;
+  const fd = openSync(tmp, 'wx', mode);
+  try {
+    try {
+      writeFileSync(fd, content);
+    } finally {
+      closeSync(fd);
+    }
+    renameSync(tmp, filePath);
+  } catch (err) {
+    unlinkSync(tmp);
+    throw err;
+  }
+}
+
 export function atomicWriteJson(filePath, data, mode = 0o600) {
-  mkdirSync(dirname(filePath), { recursive: true });
-  const tmp = `${filePath}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, { mode });
-  try { chmodSync(tmp, mode); } catch { /* Windows */ }
-  renameSync(tmp, filePath);
-  try { chmodSync(filePath, mode); } catch { /* Windows */ }
+  atomicWriteFile(filePath, `${JSON.stringify(data, null, 2)}\n`, mode);
 }
 
 export function readConfig(root) {
@@ -234,6 +246,6 @@ export function generateContentWranglerConfig(cfg) {
 }
 
 export function writeWranglerConfigs(root, cfg) {
-  writeFileSync(join(root, 'wrangler.app.jsonc'), generateAppWranglerConfig(cfg), { mode: 0o600 });
-  writeFileSync(join(root, 'wrangler.content.jsonc'), generateContentWranglerConfig(cfg), { mode: 0o600 });
+  atomicWriteFile(join(root, 'wrangler.app.jsonc'), generateAppWranglerConfig(cfg), 0o600);
+  atomicWriteFile(join(root, 'wrangler.content.jsonc'), generateContentWranglerConfig(cfg), 0o600);
 }

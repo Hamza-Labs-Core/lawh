@@ -40,11 +40,14 @@ export function deviceLabel(request: Request): string {
 }
 
 /** A new session's token and the row that makes it valid. The row is refused unless its source allows it. */
-export async function newSession(env: AppEnv, request: Request, memberId: string, source: { passkeyId: string } | { approvalId: string }): Promise<{ token: string; sessionId: string; statement: D1PreparedStatement }> {
+export async function newSession(env: AppEnv, request: Request, memberId: string, source: { passkeyId: string } | { approvalId: string }): Promise<{ token: string; sessionId: string; statements: D1PreparedStatement[] }> {
   const token = randomToken(), sessionId = await sha256Hex(token), now = Date.now();
   const statement = env.DB.prepare('INSERT INTO sessions(token_sha256, member_id, label, created_at, last_seen_at, expires_at, passkey_id, approval_id) VALUES(?,?,?,?,?,?,?,?)')
     .bind(sessionId, memberId, deviceLabel(request), now, now, now + IDLE, 'passkeyId' in source ? source.passkeyId : null, 'approvalId' in source ? source.approvalId : null);
-  return { token, sessionId, statement };
+  const prune = env.DB.prepare(`DELETE FROM sessions WHERE token_sha256 IN (
+    SELECT token_sha256 FROM sessions WHERE member_id = ? AND token_sha256 <> ?
+    ORDER BY created_at DESC, token_sha256 DESC LIMIT -1 OFFSET 49)`).bind(memberId, sessionId);
+  return { token, sessionId, statements: [statement, prune] };
 }
 
 /** True when the request carries a syntactically valid session cookie (no DB round trip). */
@@ -74,9 +77,28 @@ export async function findPerson(request: Request, env: AppEnv, ctx: ExecutionCo
 
 /** Writes come only from the app's own pages. Both headers are set by the browser and can't be set by a page. */
 export function checkSameOrigin(request: Request, env: AppEnv): void {
-  if (request.method === 'GET') return;
+  if (request.method === 'GET') {
+    const site = request.headers.get('Sec-Fetch-Site');
+    if (site !== null && site !== 'same-origin') throw new ApiError('forbidden', 'Not from this app.');
+    return;
+  }
   if (request.headers.get('Origin') !== origins(env).app || request.headers.get('Sec-Fetch-Site') !== 'same-origin') throw new ApiError('forbidden', 'Not from this app.');
 }
 
 export const auditStatement = (env: AppEnv, memberId: string | null, action: string, subjectId: string | null): D1PreparedStatement =>
   env.DB.prepare("INSERT INTO audit(at, actor_type, actor_id, action, subject_id) VALUES(?,'member',?,?,?)").bind(Date.now(), memberId, action, subjectId);
+
+/** Bound public sign-in and pairing starts across addresses and edge locations. */
+export async function limitPublicStart(request: Request, env: AppEnv, kind: 'sign-in' | 'device'): Promise<void> {
+  const address = request.headers.get('CF-Connecting-IP') ?? 'unknown';
+  const [ip, copy] = await Promise.all([
+    env.AUTH_LIMIT.limit({ key: `${kind}:${address}` }),
+    env.SIGNIN_LIMIT.limit({ key: `${kind}:copy` }),
+  ]);
+  if (!ip.success || !copy.success) throw new ApiError('rate_limited', 'Too many requests.');
+  const minute = Math.floor(Date.now() / 60_000);
+  const result = await env.DB.prepare(`INSERT INTO idempotency(key_id, idem_key, request_sha256, status, response_json, expires_at)
+    VALUES(?, ?, '', 1, '{}', ?) ON CONFLICT(key_id, idem_key) DO UPDATE SET status = status + 1 WHERE status < 60
+    RETURNING status`).bind(`rl:${kind}-start`, String(minute), (minute + 2) * 60_000).first();
+  if (!result) throw new ApiError('rate_limited', 'Too many requests.');
+}

@@ -64,6 +64,8 @@ describe('agent keys', () => {
 
   it('is rate limited for each key, and for failures from each address', async () => {
     const { token } = await makeKey(), full = { limit: async () => ({ success: false }) };
+    const preLookup = { limit: async ({ key }: { key: string }) => ({ success: !key.startsWith('pre-auth:') }) };
+    expect(await code(await call('/v1/me', { token }, { KEY_LIMIT: preLookup, PEPPER: '' }))).toEqual([429, 'rate_limited']);
     expect(await code(await call('/v1/me', { token }, { KEY_LIMIT: full }))).toEqual([429, 'rate_limited']);
     expect(await code(await call('/v1/me', {}, { AUTH_LIMIT: full }))).toEqual([429, 'rate_limited']);
     expect((await call('/v1/me', { token }, { AUTH_LIMIT: full })).status).toBe(200);

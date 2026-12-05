@@ -444,6 +444,17 @@ describe('the export', () => {
     return out;
   };
 
+  it('requires same-origin browser downloads before recording or streaming an export', async () => {
+    const { cookie } = await enter('o');
+    for (const fetchSite of [null, 'none', 'same-site', 'cross-site']) {
+      for (const path of ['/export/rows', `/export/files?last=${'f'.repeat(64)}`]) {
+        expect(await code(await api('GET', path, { cookie, fetchSite }))).toEqual([403, 'forbidden']);
+      }
+      expect((await api('GET', '/me', { cookie, fetchSite })).status).toBe(fetchSite === null ? 200 : 403);
+    }
+    expect(await count('audit', "action='export'")).toBe(0);
+  });
+
   it('rows of every table, without sign-ins and secrets', async () => {
     const { cookie } = await enter('o');
     const response = await api('GET', '/export/rows', { cookie });
@@ -477,6 +488,9 @@ describe('the export', () => {
     expect(new TextDecoder().decode(files.get(`files/${await sha('shared')}`)!)).toBe('shared');
     expect(files.size).toBe(2);
     await env.DB.batch(Array.from({ length: 1001 }, (_, i) => env.DB.prepare('INSERT INTO blobs VALUES(?,?,?,1,NULL)').bind(String(i).padStart(64, '0'), `blobs/${i}`, i < 3 ? 300_000_000 : 1)));
+    for (const [after, last] of [['', '1'.padStart(64, '0')], ['2'.padStart(64, '0'), 'f'.repeat(64)]]) {
+      expect(await code(await api('GET', `/export/files?after=${after}&last=${last}`, { cookie }))).toEqual([422, 'invalid']);
+    }
     const many = (await json(await api('GET', '/export', { cookie }))).parts as { after: string; last: string; files: number; bytes: number }[];
     expect(many.map((p) => p.files)).toEqual([1, 1, 500, 500, 1]);
     expect(many.reduce((n, p) => n + p.files, 0)).toBe(1003);

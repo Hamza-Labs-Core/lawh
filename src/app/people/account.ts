@@ -2,6 +2,8 @@ import { hmacHex, readSecret } from '../../shared/crypto';
 import { isOn } from '../../shared/switches';
 import { ApiError, invalid, notFound } from '../../shared/errors';
 import { onlyKeys, readJson } from '../api/body';
+import { mustChange } from '../api/idempotency';
+import { closeAllLive, closeLiveByTag, liveSessionTag } from '../api/live';
 import type { SignedIn } from './router';
 import { auditStatement, sessionCookie } from './session';
 import { stillOwner } from './settings';
@@ -41,9 +43,17 @@ export async function endSession(ctx: SignedIn): Promise<Response> {
     if (at === -1) throw notFound();
     id = results[at]!.token_sha256;
   }
-  const gone = await env.DB.prepare('DELETE FROM sessions WHERE token_sha256 = ? AND member_id = ? RETURNING token_sha256').bind(id, person.memberId).first();
-  if (!gone) throw notFound();
-  await auditStatement(env, person.memberId, 'session.end', null).run();
+  try {
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM sessions WHERE token_sha256 = ? AND member_id = ?').bind(id, person.memberId),
+      mustChange(env),
+      auditStatement(env, person.memberId, 'session.end', null),
+    ]);
+  } catch (error) {
+    if (String(error).includes('malformed JSON')) throw notFound();
+    throw error;
+  }
+  await closeLiveByTag(env, `sess:${await liveSessionTag(env, id)}`);
   return new Response(null, { status: 204, headers: id === person.sessionId ? { 'Set-Cookie': sessionCookie(env, '', 0) } : {} });
 }
 
@@ -63,5 +73,6 @@ export async function setInstance(ctx: SignedIn): Promise<Response> {
     if (String(error).includes('malformed JSON')) throw new ApiError('forbidden', 'Only the owner can do this.');
     throw error;
   }
+  if (!body.on) await closeAllLive(env);
   return new Response(null, { status: 204 });
 }

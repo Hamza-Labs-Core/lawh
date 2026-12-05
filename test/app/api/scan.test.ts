@@ -51,3 +51,13 @@ it('finds a key cut into single bytes, and one after a word that only looks like
   const text = `${'y '.repeat(150)}${KEY}B ${KEY}.`;
   expect(await scan(text, Array.from({ length: text.length - 1 }, (_, i) => i + 1))).toBe(text.lastIndexOf(KEY));
 });
+
+it('recognizes signing secrets, provider keys, private keys and database credentials across chunk boundaries', async () => {
+  for (const secret of [
+    'whsec_' + 'a'.repeat(32), ...['sk_live_', 'rk_live_', 'sk-proj-', 'sk-svcacct-', 'sk-admin-'].map((p) => p + 'a'.repeat(20)),
+    '-----BEGIN SSH2 ENCRYPTED PRIVATE KEY-----', '-----BEGIN PGP PRIVATE KEY BLOCK-----',
+    ...['postgres', 'postgresql', 'mysql', 'mongodb', 'mongodb+srv', 'redis', 'rediss'].map((p) => p + '://user:' + 'p'.repeat(300) + '@example.com'),
+  ]) {
+    expect(await scan(' ' + secret, Array.from({ length: secret.length }, (_, i) => i + 1))).toBe(1);
+  }
+});

@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { atomicWriteJson, readConfig } from './config.mjs';
+import { atomicWriteJson, readConfig, validateOrigin } from './config.mjs';
 
 export const SKILLS_REGISTRY_FILE = 'skills.json';
 
@@ -27,21 +27,23 @@ function atomicWriteFile(filePath, content, mode = 0o644) {
   try { chmodSync(filePath, mode); } catch { /* Windows */ }
 }
 
+function shQuote(value) {
+  return "'" + value.replaceAll("'", "'\\''") + "'";
+}
+
 /**
  * Converts Lawh's canonical `skills/lawh/SKILL.md` template into a local bundled skill file
  * pointing directly at the installed `scripts/lawh.mjs` CLI.
  */
 export function renderLocalSkill(sourceSkillMd, { cliPath, appUrl = '' }) {
-  const displayUrl = appUrl ? appUrl.replace(/\/+$/, '') : '<your-lawh-url>';
-  const cliCmd = /\s/.test(cliPath) ? `node "${cliPath}"` : `node ${cliPath}`;
-  let out = sourceSkillMd.replaceAll('{{APP_URL}}', displayUrl);
+  const displayUrl = appUrl ? validateOrigin(appUrl, 'App URL', { allowLocalHttp: true }) : '<your-lawh-url>';
+  const cliCmd = `node ${shQuote(cliPath)}`;
+  const withCommands = sourceSkillMd.replaceAll('{{APP_URL}}', displayUrl).replaceAll('node lawh.mjs', () => cliCmd);
   // Replace the curl download lines inside the Install & Connect block with a direct bundled CLI reference.
-  out = out.replace(
+  return withCommands.replace(
     /Download the zero-dependency Node \(>= 22\) client directly from this Lawh copy so it matches the server version:\s*\n\n```bash\ncurl -fsSL [^\n]+\nchmod \+x lawh\.mjs\n/,
-    `This skill bundles the zero-dependency Node (>= 22) client at \`${cliPath}\`. Run \`${cliCmd} update\` anytime to refresh it from your Lawh server.\n\n\`\`\`bash\n`,
+    () => `This skill bundles the zero-dependency Node (>= 22) client at \`${cliPath}\`. Run \`${cliCmd} update\` anytime to refresh it from your Lawh server.\n\n\`\`\`bash\n`,
   );
-  out = out.replaceAll('node lawh.mjs', cliCmd);
-  return out;
 }
 
 function canonicalDir(dirPath) {
@@ -101,8 +103,9 @@ function writeSkillToDir({ dir, sourceSkillMd, sourceCli, appUrl }) {
   }
   const cliPath = join(scriptsDir, 'lawh.mjs');
   const skillPath = join(dir, 'SKILL.md');
+  const rendered = renderLocalSkill(sourceSkillMd, { cliPath, appUrl });
   atomicWriteFile(cliPath, sourceCli, 0o755);
-  atomicWriteFile(skillPath, renderLocalSkill(sourceSkillMd, { cliPath, appUrl }), 0o644);
+  atomicWriteFile(skillPath, rendered, 0o644);
   return { dir, cliPath, skillPath };
 }
 

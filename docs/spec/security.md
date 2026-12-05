@@ -17,7 +17,7 @@ The app shows a page in `<iframe sandbox="allow-scripts" referrerpolicy="no-refe
 
 - **Opaque origin.** The page gets a unique origin. It can't read the app's DOM, cookies or storage, another page's content, or its own `localStorage` (it throws, so pages must handle that).
 - **The same sandbox comes in a response header.** Every content response has `Content-Security-Policy: sandbox allow-scripts`, so a content URL is sandboxed however it is opened.
-- **A page opens only in the app's frame.** The content host answers 404 to `Sec-Fetch-Dest: document`, because in its own tab a page has no parent whose `frame-src` keeps it from navigating away. `Vary: Sec-Fetch-Dest` keeps a copy cached for the frame from being used for a tab.
+- **A page opens only in the app's frame.** The content host answers 404 to `Sec-Fetch-Dest: document` (and top-level `Sec-Fetch-Mode: navigate` requests whose destination is not `iframe`), because in its own tab a page has no parent whose `frame-src` keeps it from navigating away. `Vary: Sec-Fetch-Dest, Sec-Fetch-Mode` keeps a copy cached for the frame from being used for a tab.
 - **The page can't navigate its frame elsewhere.** The app's `frame-src` lists only the content host, and the browser applies it to every navigation of that frame, so `location = 'https://…?data'` is blocked.
 
 ### Leftover ways out
@@ -37,14 +37,15 @@ Content-Security-Policy: sandbox allow-scripts; default-src 'none';
   img-src CONTENT data: blob:; font-src CONTENT data:; media-src CONTENT blob:;
   connect-src CONTENT; worker-src 'none'; frame-src 'none'; object-src 'none';
   base-uri 'none'; form-action 'none'; frame-ancestors APP; webrtc 'block'
+Strict-Transport-Security: max-age=31536000; includeSubDomains   # HTTPS origins
 Referrer-Policy: no-referrer
 X-Content-Type-Options: nosniff
-Permissions-Policy: camera=(), microphone=(), geolocation=(), usb=(), payment=()
+Permissions-Policy: fullscreen=(), autoplay=(), display-capture=(), picture-in-picture=(), publickey-credentials-create=(), publickey-credentials-get=(), camera=(), microphone=(), geolocation=(), usb=(), payment=()
 Access-Control-Allow-Origin: *
 Cross-Origin-Resource-Policy: cross-origin
 X-Robots-Tag: noindex, nofollow
 X-DNS-Prefetch-Control: off
-Vary: Sec-Fetch-Dest
+Vary: Sec-Fetch-Dest, Sec-Fetch-Mode
 Cache-Control: private, max-age=3600, immutable
 ```
 
@@ -80,9 +81,9 @@ The page shares a realm with the bridge and can forge any of these, so **no mess
 ## 4. App host
 
 - CSP: `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-src CONTENT; manifest-src 'self'; worker-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`.
-- Every response also sends `X-Robots-Tag: noindex, nofollow`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy: same-origin` and a `Permissions-Policy` that turns off everything but passkeys.
-- Session cookie `__Host-lawh`: `Secure; HttpOnly; SameSite=Lax; Path=/`. The `__Host-` prefix stops a sibling subdomain from planting one. D1 stores only its SHA-256. It lasts 30 days from last use, at most 90. A list of sessions lets each person end any of their own.
-- Writes need `Origin` equal to the app host and `Sec-Fetch-Site: same-origin`. `Origin: null` is refused.
+- Every response also sends `X-Robots-Tag: noindex, nofollow` (unless explicitly opted-in public landing page), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-origin`, `Strict-Transport-Security: max-age=31536000; includeSubDomains` (on HTTPS origins), and a `Permissions-Policy` that turns off everything except passkeys and same-origin fullscreen (`fullscreen=(self)` for the media viewer).
+- Session cookie `__Host-lawh`: `Secure; HttpOnly; SameSite=Lax; Path=/`. The `__Host-` prefix stops a sibling subdomain from planting one. D1 stores only its SHA-256. It lasts 30 days from last use, at most 90, with at most 50 active sessions per member. A list of sessions lets each person end any of their own.
+- Writes need `Origin` equal to the app host and `Sec-Fetch-Site: same-origin`. `Origin: null` is refused. Export downloads also require `Sec-Fetch-Site: same-origin`.
 - Agent text (titles, questions, comments) is always escaped. Markdown isn't rendered in v1.
 - **First setup.** There is no sign-up page: an instance has one owner, and members only join from an invite ([teams.md](teams.md)). `lawh owner setup`, run by whoever has the instance's Cloudflare access, prints a link that works once, for 15 minutes. Its token, like that of every link here, is 32 random bytes in base64url. Only its SHA-256 is stored. The token is in the URL fragment and sent in a POST body, so it isn't in logs. Opening it registers one passkey: one INSERT adds the passkey with its link, and database triggers check that the link belongs to that person, is unused and in date, and mark it used, or refuse the INSERT. A new link deletes the same person's unused one; a unique index allows one at a time. Adding a passkey later needs a live session of the same person, checked by the same trigger, so a recovery can't be undone by a request already under way.
 - **Invites and resets** are the same kind of link, made in the app for one member, and go through the same triggers. Who may make which is in [teams.md](teams.md) and enforced by a trigger.
@@ -108,7 +109,7 @@ The page shares a realm with the bridge and can forge any of these, so **no mess
 4. One transaction adds the agent if it is new (only while the request is still open) and answers the request. **The answer itself adds the key, inside the same UPDATE, by trigger**, so there is no approval left to use later. Triggers check that the session is live and is that person's, the request is unanswered and in date, the agent is theirs and not disabled, the person is the owner or a manager, and they manage every project on the list. If the request is gone, nothing is added and the page says so. "Not mine" ends the request.
 5. The client asks for the result with its key and saves it. The server looks for the key first, with every normal check, so a key made in the last second is found after the request has expired or was deleted. **The secret is never in a reply, a page, a chat or a log**, and asking again is safe.
 
-Starting a request and asking for its result need no working key, so both are rate limited by address, and starting also for the whole copy, and expired rows are deleted. Wrong codes are limited to 5 a session in 10 minutes. Each connection is in the audit log, and the key shows in the list with its machine.
+Starting a request and asking for its result need no working key, so both are rate limited by address, and starting also for the whole copy, and expired rows are deleted. Wrong codes are limited to 5 per member in 10 minutes. Each connection is in the audit log, and the key shows in the list with its machine.
 
 **Where the agent keeps it.** The client saves address, program, agent id, name, key and expiry for every agent on that machine: in the system's keychain, or a file only that user can read (mode 0600) where there is none. Programs of the same computer user can read each other's entries, as with any command-line tool, so separate keys there say who acted but don't keep one program from using another's. `LAWH_URL` and `LAWH_KEY` in the environment replace the saved entry, for containers and CI; such a key is made in Settings and shown once. Agents that are Workers hold theirs as a Worker secret. The client never prints a key, and the skill tells agents not to read the saved entry.
 
@@ -127,7 +128,7 @@ A reset link doesn't revoke agent keys. The page after a reset lists them with "
 
 HTTPS only, off by default. Each webhook's secret is encrypted with AES-GCM under `webhookKey` from the Secrets Store, host on an owner-set allowlist, no redirects followed. Signed with `Lawh-Signature: t=…,v1=HMAC-SHA256(secret, t.body)`. Bodies contain ids and event types, not notes or answers; the receiver fetches those with its key. Queue retries with a dead-letter queue; the final failure shows in the UI with "Send again".
 
-**Live pings** (off by default). `POST /v1/events/ticket` checks the key and one project and gives a ticket for 60 seconds: key id, project and expiry, signed with `liveKey` from the Secrets Store. The client opens a WebSocket with it. So no key is in an address, and any WebSocket client works. A ticket used twice in that time opens a second connection that sees only pings. A connection lasts at most an hour, and a key has at most 5 in one project. The project's Durable Object enforces both: it tags each socket with its key id and expiry, closes expired ones from an alarm, and skips them when it pings. It carries only event numbers, no names or text, and incoming messages are ignored. A key revoked meanwhile can't read the events; its open connection learns at most that something happened, for up to an hour. The same check as `/v1/events` applies to every read: a person's level now, the key's projects and scopes.
+**Live pings** (off by default). `POST /v1/events/ticket` checks the key and one project and gives a ticket for 60 seconds: key id, project and expiry, signed with `liveKey` from the Secrets Store. The client opens a WebSocket with it. Browser tickets bind an HMAC-derived opaque session tag (never the raw session hash) and require the matching session cookie and `Origin` header on upgrade. A connection lasts at most an hour, with at most 5 per key/session and 500 total per project. The project's Durable Object tags each socket with its subject (`key:`, `sess:`, `member:`, `agent:`, `role:`), closes expired ones from an alarm, and closes matching sockets immediately when `instance`, `live`, or `teams` turns off, a key/agent/session/passkey is revoked, or a member is removed/demoted. It carries only event numbers, no names or text, and incoming messages are ignored. The same check as `/v1/events` applies to every read: a person's level now, the key's projects and scopes.
 
 `lawh listen` runs only the command the person gave it, without a shell, with the event on standard input. Comments and notes fetched for an event are read by the agent with the rules in section 8; an event never chooses what runs.
 

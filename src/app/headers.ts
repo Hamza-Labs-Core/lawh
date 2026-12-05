@@ -12,9 +12,11 @@ export const appHeaders = (env: AppEnv, response?: Response): Record<string, str
   'X-Robots-Tag': publicRobotsTag(response) ?? 'noindex, nofollow',
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
+  ...(origins(env).app.startsWith('https:') && { 'Strict-Transport-Security': 'max-age=31536000; includeSubDomains' }),
+  'Cross-Origin-Resource-Policy': 'same-origin',
   'Cross-Origin-Opener-Policy': 'same-origin',
   'Permissions-Policy': [
-    'accelerometer=()', 'autoplay=()', 'camera=()', 'display-capture=()', 'encrypted-media=()', 'fullscreen=()',
+    'accelerometer=()', 'autoplay=()', 'camera=()', 'display-capture=()', 'encrypted-media=()', 'fullscreen=(self)',
     'geolocation=()', 'gyroscope=()', 'magnetometer=()', 'microphone=()', 'midi=()', 'payment=()',
     'picture-in-picture=()', 'screen-wake-lock=()', 'usb=()', 'xr-spatial-tracking=()',
     'publickey-credentials-create=(self)', 'publickey-credentials-get=(self)',
