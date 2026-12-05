@@ -57,6 +57,9 @@ describe('public landing page setting & SEO routes', () => {
     expect(enHtml).toContain('href="/sign-in"');
     expect(enHtml).toContain('href="/device"');
     expect(enHtml).not.toContain(' style="');
+    expect(enHtml).not.toContain('optional owner toggle');
+    expect(enHtml).not.toContain('X-Robots-Tag');
+    expect(enHtml).toContain('https://lawh.example.com/p/garden-app/photo-storage');
 
     // Static site assets referenced in HTML load cleanly with immutable cache.
     const cssHref = /<link rel="stylesheet" href="(\/site\/style-[a-f0-9]{8}\.css)">/.exec(enHtml)?.[1];
@@ -85,13 +88,17 @@ describe('public landing page setting & SEO routes', () => {
     expect(arHtml).toContain('<link rel="canonical" href="http://localhost:8787/ar/">');
     expect(arHtml).toContain('استضف خزنة مخرجات الذكاء الاصطناعي الخاصة بك');
 
-    // robots.txt, sitemap.xml, llms.txt, og.png.
+    // robots.txt uses default-deny + public allowlist without enumerating private routes.
     const robots = await call('GET', '/robots.txt');
     expect(robots.status).toBe(200);
     expect(robots.headers.get('X-Robots-Tag')).toBe('index, follow');
     const robotsTxt = await robots.text();
-    expect(robotsTxt).toContain('Disallow: /p/');
-    expect(robotsTxt).toContain('Disallow: /sign-in');
+    expect(robotsTxt).toContain('Disallow: /');
+    expect(robotsTxt).toContain('Allow: /$');
+    expect(robotsTxt).toContain('Allow: /ar/$');
+    expect(robotsTxt).not.toContain('/settings');
+    expect(robotsTxt).not.toContain('/app-api/');
+    expect(robotsTxt).not.toContain('/v1/');
     expect(robotsTxt).toContain('Sitemap: http://localhost:8787/sitemap.xml');
 
     const sitemap = await call('GET', '/sitemap.xml');
@@ -103,7 +110,10 @@ describe('public landing page setting & SEO routes', () => {
 
     const llms = await call('GET', '/llms.txt');
     expect(llms.status).toBe(200);
-    expect(await llms.text()).toContain('Host Your Own Private AI Artifact Vault');
+    const llmsTxt = await llms.text();
+    expect(llmsTxt).toContain('Host Your Own Private AI Artifact Vault');
+    expect(llmsTxt).not.toContain('/connect.md');
+    expect(llmsTxt).not.toContain('localhost:8787/lawh.mjs');
 
     const og = await call('GET', '/og.png');
     expect(og.status).toBe(200);

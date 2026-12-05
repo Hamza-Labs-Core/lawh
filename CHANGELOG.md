@@ -2,6 +2,11 @@
 
 All notable changes to Lawh are documented in this file.
 
+## [1.8.2] - 2026-12-05
+
+### Security
+- **Scrubbed internal details from public landing page, `robots.txt`, and `llms.txt`:** Removed internal Settings/header wording from the public FAQ, switched `/robots.txt` to a default-deny public allowlist (so private app/API routes are never enumerated), removed live instance `/connect.md` and `/lawh.mjs` links from `/llms.txt`, and replaced the live origin in the preview URL bar with `https://lawh.example.com`.
+
 ## [1.8.1] - 2026-12-04
 
 ### Improved

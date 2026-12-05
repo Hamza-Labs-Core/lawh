@@ -195,7 +195,7 @@ const COPY: Record<'en' | 'ar', Copy> = {
       },
       {
         title: 'Connect any agent',
-        desc: 'Run the zero-dependency agent client (or install the Lawh skill locally). The agent never prints or sends a secret in chat — approve the 8-letter code with your passkey at /connect.',
+        desc: 'Run the zero-dependency agent client (or install the Lawh skill locally). The agent never prints or sends a secret in chat — approve the 8-letter pairing code with your passkey.',
         code: 'lawh skill install\nnode lawh.mjs connect https://lawh.example.com',
       },
       {
@@ -206,13 +206,13 @@ const COPY: Record<'en' | 'ar', Copy> = {
     ],
     agentsEyebrow: 'Agent workflow',
     agentsTitle: 'Works with Claude, Codex, Gemini, or any script.',
-    agentsDesc: 'Every Lawh vault serves its own matching zero-dependency Node client (/lawh.mjs) and agent skill (/connect.md).',
+    agentsDesc: 'Every self-hosted Lawh vault ships with its own matching zero-dependency Node client and agent skill.',
     wfConnect: 'Connect & skill',
     wfPublish: 'Publish artifact',
     wfWait: 'Listen live',
     wfCleanup: 'Delete & undo',
     wfNoteDefault:
-      'Agents can propose a new project with --project "My App" for 1-click owner approval on /connect. Owners can also install the skill locally with lawh skill install.',
+      'Agents can propose a new project with --project "My App" for 1-click owner approval, or install the skill locally with lawh skill install.',
     secEyebrow: 'Built for trust',
     secTitle: 'Agents write the pages. People hold the decisions.',
     secDesc: 'Strong isolation between untrusted HTML, agent keys, and human decisions.',
@@ -265,7 +265,7 @@ const COPY: Record<'en' | 'ar', Copy> = {
       },
       {
         q: 'Is my Lawh vault private by default?',
-        a: 'Yes. Every copy is private, passkey-gated, and sends X-Robots-Tag: noindex, nofollow by default. The public landing page is an optional owner toggle in Settings.',
+        a: 'Yes. Every self-hosted vault is private, passkey-protected, and isolated inside your own Cloudflare account.',
       },
       {
         q: 'Can I use my own domain?',
@@ -367,7 +367,7 @@ const COPY: Record<'en' | 'ar', Copy> = {
       },
       {
         title: 'اربط أي وكيل',
-        desc: 'شغّل عميل Node الخالي من الاعتماديات (أو ثبّت مهارة لوح محليًا). لا يطبع الوكيل أي سر في المحادثة — وافق على الرمز من ٨ أحرف بمفتاح مرورك في /connect.',
+        desc: 'شغّل عميل Node الخالي من الاعتماديات (أو ثبّت مهارة لوح محليًا). لا يطبع الوكيل أي سر في المحادثة — وافق على رمز الاقتران من ٨ أحرف بمفتاح مرورك.',
         code: 'lawh skill install\nnode lawh.mjs connect https://lawh.example.com',
       },
       {
@@ -378,13 +378,13 @@ const COPY: Record<'en' | 'ar', Copy> = {
     ],
     agentsEyebrow: 'مسار عمل الوكلاء',
     agentsTitle: 'يعمل مع Claude وCodex وGemini أو أي سكربت.',
-    agentsDesc: 'تقدّم كل نسخة من لوح عميلها المطابق (/lawh.mjs) ودليل المهارة (/connect.md) مباشرة.',
+    agentsDesc: 'تتضمن كل خزنة لوح مستضافة ذاتيًا عميل Node الخالي من الاعتماديات ودليل المهارة المطابق لإصدارها.',
     wfConnect: 'الربط والمهارة',
     wfPublish: 'نشر مخرج',
     wfWait: 'استماع فوري',
     wfCleanup: 'الحذف والاستعادة',
     wfNoteDefault:
-      'يمكن للوكيل اقتراح مشروع جديد عبر --project "My App" ليوافق عليه المالك بنقرة واحدة في /connect، أو تثبيت المهارة محليًا عبر lawh skill install.',
+      'يمكن للوكيل اقتراح مشروع جديد عبر --project "My App" ليوافق عليه المالك بنقرة واحدة، أو تثبيت المهارة محليًا عبر lawh skill install.',
     secEyebrow: 'مبني على الثقة',
     secTitle: 'الوكلاء يكتبون الصفحات. والبشر يملكون القرار.',
     secDesc: 'عزل صارم بين صفحات HTML غير الموثوقة ومفاتيح الوكلاء وقرارات البشر.',
@@ -437,7 +437,7 @@ const COPY: Record<'en' | 'ar', Copy> = {
       },
       {
         q: 'هل نسختي من لوح خاصة افتراضيًا؟',
-        a: 'نعم. كل نسخة خاصة ومحمية بمفاتيح المرور وترسل X-Robots-Tag: noindex, nofollow افتراضيًا. الصفحة التعريفية العامة خيار اختياري يفعّله المالك من الإعدادات.',
+        a: 'نعم. كل خزنة مستضافة ذاتيًا خاصة ومحمية بمفاتيح المرور ومعزولة بالكامل في حسابك على Cloudflare.',
       },
       {
         q: 'هل يمكنني استخدام نطاقي الخاص؟',
@@ -637,7 +637,7 @@ export function renderLandingHtml(lang: 'en' | 'ar', origin: string, meta: SiteM
       <div class="demo-frame">
         <div class="demo-chrome">
           <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>
-          <span class="demo-url">${escapeHtml(`${origin}/p/garden-app/photo-storage`)}</span>
+          <span class="demo-url">https://lawh.example.com/p/garden-app/photo-storage</span>
           <span id="demo-status" class="status-badge in_review">${escapeHtml(c.demoStatusReview)}</span>
         </div>
 
@@ -833,23 +833,13 @@ export function renderLandingHtml(lang: 'en' | 'ar', origin: string, meta: SiteM
 export function renderRobots(origin: string): string {
   return [
     'User-agent: *',
-    'Allow: /',
-    'Allow: /ar/',
+    'Disallow: /',
+    'Allow: /$',
+    'Allow: /ar/$',
     'Allow: /og.png',
     'Allow: /llms.txt',
     'Allow: /sitemap.xml',
     'Allow: /site/',
-    'Disallow: /p/',
-    'Disallow: /decisions',
-    'Disallow: /comments',
-    'Disallow: /settings',
-    'Disallow: /connect',
-    'Disallow: /link',
-    'Disallow: /device',
-    'Disallow: /approve',
-    'Disallow: /sign-in',
-    'Disallow: /app-api/',
-    'Disallow: /v1/',
     '',
     `Sitemap: ${origin}/sitemap.xml`,
     '',
@@ -895,8 +885,6 @@ export function renderLlms(origin: string, version: string): string {
 - Source repository: ${REPO}
 - Specification: ${REPO}/blob/main/docs/spec/README.md
 - Security model: ${REPO}/blob/main/docs/spec/security.md
-- Agent onboarding skill on this instance: ${origin}/connect.md
-- Zero-dependency agent CLI on this instance: ${origin}/lawh.mjs
 
 ## Quickstart (Host Your Own)
 
@@ -911,7 +899,7 @@ lawh init
 - **Sandboxed artifacts:** Published HTML, CSS, JS, SVG, canvas, and media render from a separate content host inside \`sandbox="allow-scripts"\` with opaque origin isolation.
 - **Structured decisions:** Agents attach per-question options and page section bookmarks; people record decisions directly beside the page or inside the full-screen image viewer dock.
 - **Real-time sync:** Per-project Cloudflare Durable Objects push WebSocket pings to open browsers and waiting agents (\`lawh.mjs wait\`).
-- **Passkey authentication & scoped agent keys:** Zero passwords, hardware/biometric WebAuthn passkeys, 8-letter pairing codes at \`/connect\`, and project-scoped expiring agent keys.
+- **Passkey authentication & scoped agent keys:** Zero passwords, hardware/biometric WebAuthn passkeys, 8-letter pairing codes, and project-scoped expiring agent keys.
 - **Bilingual & accessible:** Full English and Arabic (RTL) interface, dark and light modes, WCAG 2.2 AA compliance, and installable PWA.
 `;
 }

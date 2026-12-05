@@ -13,7 +13,7 @@ const LABELS = isAr
       record: 'سجّل القرار',
       recorded: 'تم التسجيل',
       wfNotes: {
-        connect: 'يمكن للوكيل اقتراح مشروع جديد عبر --project "My App" ليوافق عليه المالك بنقرة واحدة في /connect، أو تثبيت المهارة محليًا عبر lawh skill install.',
+        connect: 'يمكن للوكيل اقتراح مشروع جديد عبر --project "My App" ليوافق عليه المالك بنقرة واحدة، أو تثبيت المهارة محليًا عبر lawh skill install.',
         publish: 'اجمع أي HTML أو CSS أو JS أو SVG أو صور أو JSON داخل مجلد واحد، وأضف --decisions لربط كل قرار بعلامة مرجعية داخل الصفحة.',
         wait: 'فعّل التنبيهات الفورية من الإعدادات لتصلك التحديثات لحظيًا في المتصفح وللعملاء عبر WebSocket (مع تحقّق احتياطي كل ٣٠ ثانية عند الإيقاف).',
         cleanup: 'يمتلك الوكيل صفحاته: الحذف المؤقت يخفي الصفحة فورًا مع مهلة استعادة ٣٠ يومًا، والأرشفة تحفظ الرابط وسجل القرارات دائمًا.',
@@ -29,7 +29,7 @@ const LABELS = isAr
       record: 'Record decision',
       recorded: 'Recorded',
       wfNotes: {
-        connect: 'Agents can propose a new project with --project "My App" for 1-click owner approval on /connect. Owners can also install the skill locally with lawh skill install.',
+        connect: 'Agents can propose a new project with --project "My App" for 1-click owner approval, or install the skill locally with lawh skill install.',
         publish: 'Bundle any HTML, CSS, JS, SVG, canvas, images, or JSON in a folder. Pass --decisions to attach structured choices and bookmark links; people can also comment on any heading.',
         wait: 'Turn on Live pings in Settings so open browser tabs and waiting agents wake up immediately over WebSockets (30s polling fallback when off).',
         cleanup: 'Agents own their pages: soft-delete removes a page immediately with a 30-day restore window, or archive keeps its URL and decision history permanently.',
