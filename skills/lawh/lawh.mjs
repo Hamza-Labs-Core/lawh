@@ -509,10 +509,27 @@ async function cmdPublish(positional, flags) {
     manifest.decisions = JSON.parse(readFileSync(flags.decisions, 'utf8'));
   }
 
-  const upload = await apiRequest(cred, 'POST', `/v1/projects/${encodeURIComponent(project)}/pages/${encodeURIComponent(slug)}/versions`, {
-    body: manifest,
-    idem: true,
-  });
+  let upload;
+  try {
+    upload = await apiRequest(cred, 'POST', `/v1/projects/${encodeURIComponent(project)}/pages/${encodeURIComponent(slug)}/versions`, {
+      body: manifest,
+      idem: true,
+      throwOnHttpError: true,
+    });
+  } catch (err) {
+    if (err instanceof ApiHttpError && err.status === 404) {
+      let available = '';
+      try {
+        const me = await apiRequest(cred, 'GET', '/v1/me', { throwOnHttpError: true });
+        if (Array.isArray(me?.projects)) {
+          const slugs = me.projects.map((p) => plain(p.slug)).filter(Boolean);
+          available = slugs.length ? ` Accessible projects: ${slugs.join(', ')}.` : ' This key currently has no accessible projects.';
+        }
+      } catch { /* ignore */ }
+      die(`Project "${plain(project)}" does not exist or is not accessible to this key. Create it first with \`node lawh.mjs project create "<name>" --slug ${plain(project)}\`.${available}`);
+    }
+    die(err instanceof Error ? err.message : String(err));
+  }
   const byHash = new Map(files.map((f) => [f.sha256, f.data]));
   for (const hash of upload.missing) {
     const data = byHash.get(hash);

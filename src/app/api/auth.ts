@@ -88,10 +88,18 @@ async function canUse(env: AppEnv, caller: Caller, projectId: string): Promise<b
   return (await query.first()) !== null;
 }
 
+const PROJECT_SLUG = /^[a-z0-9][a-z0-9-]{0,79}$/;
+
 /** 404, never 403: a key doesn't learn which other projects exist. */
 export async function projectBySlug(env: AppEnv, caller: Caller, slug: string): Promise<Project> {
   const project = await env.DB.prepare('SELECT id, slug, name_en, name_ar FROM projects WHERE slug = ?').bind(slug).first<Project>();
-  if (!project || !(await canUse(env, caller, project.id))) throw notFound();
+  if (!project || !(await canUse(env, caller, project.id))) {
+    const label = PROJECT_SLUG.test(slug) ? `Project "${slug}"` : 'That project';
+    throw new ApiError(
+      'not_found',
+      `${label} does not exist or is not accessible to this key. Create the project first via POST /v1/projects/requests (or check GET /v1/projects for accessible projects).`,
+    );
+  }
   return project;
 }
 
