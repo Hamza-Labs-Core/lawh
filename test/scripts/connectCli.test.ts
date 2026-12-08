@@ -230,6 +230,15 @@ describe('lawh.mjs CLI connect & read behavior', () => {
     const archRes = await runCli(['archive', 'one', 'demo', '--json'], env);
     expect(archRes.status, archRes.stderr).toBe(0);
     expect(JSON.parse(archRes.stdout)).toMatchObject({ project: 'one', slug: 'demo', status: 'archived' });
+
+    const pubDir = join(workDir, 'pub-missing-project');
+    mkdirSync(pubDir, { recursive: true });
+    writeFileSync(join(pubDir, 'index.html'), '<h1>Hi</h1>');
+    const missingPub = await runCli(['publish', pubDir, '--project', 'ghost-proj', '--slug', 'demo'], env);
+    expect(missingPub.status).toBe(1);
+    expect(missingPub.stderr).toContain('Project "ghost-proj" does not exist or is not accessible to this key.');
+    expect(missingPub.stderr).toContain('project create "<name>" --slug ghost-proj');
+    expect(missingPub.stderr).toContain('Accessible projects: one.');
   });
 
   it('passes macOS keychain credentials via stdin (`security -i`) and never in argv', async () => {

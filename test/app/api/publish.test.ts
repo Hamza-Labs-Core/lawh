@@ -86,6 +86,27 @@ describe('publishing', () => {
     }
   });
 
+  it('refuses publishing to a nonexistent or inaccessible project with identical create-first guidance', async () => {
+    const missing = await start(token, await manifest({ 'index.html': '<h1>Hi</h1>' }), 'does-not-exist/pages/page');
+    expect(missing.status).toBe(404);
+    const missingBody = await json(missing);
+    expect(missingBody).toEqual({
+      code: 'not_found',
+      message: 'Project "does-not-exist" does not exist or is not accessible to this key. Create the project first via POST /v1/projects/requests (or check GET /v1/projects for accessible projects).',
+    });
+
+    // Inaccessible existing project returns the exact same 404 structure & guidance (no enumeration oracle).
+    const { token: scoped } = await makeKey({ projects: ['p2'] });
+    const hidden = await start(scoped, await manifest({ 'index.html': '<h1>Hi</h1>' }), 'one/pages/page');
+    expect(hidden.status).toBe(404);
+    expect(await json(hidden)).toEqual({
+      code: 'not_found',
+      message: 'Project "one" does not exist or is not accessible to this key. Create the project first via POST /v1/projects/requests (or check GET /v1/projects for accessible projects).',
+    });
+    expect(await rows('pages')).toBe(0);
+    expect(await rows('uploads')).toBe(0);
+  });
+
   it('refuses a deleted page', async () => {
     await publish(token, { 'index.html': 'x' });
     const started = await json(await start(token, await manifest({ 'index.html': 'x' }, { baseVersion: 1 })));
