@@ -117,10 +117,10 @@ describe('replying', () => {
 
   it('a key that expires before the write commits cannot reply', async () => {
     await write(1);
-    const { token: shortKey } = await makeKey({ agent: 'am', projects: ['p1'], expiresAt: Date.now() + 80 });
+    const { token: shortKey } = await makeKey({ agent: 'am', projects: ['p1'], expiresAt: Date.now() + 500 });
     const DB = new Proxy(env.DB, { get: (target, key) => {
       if (key !== 'batch') { const value = Reflect.get(target, key) as unknown; return typeof value === 'function' ? (value as () => void).bind(target) : value; }
-      return async (statements: D1PreparedStatement[]) => { await new Promise((done) => setTimeout(done, 120)); return target.batch(statements); };
+      return async (statements: D1PreparedStatement[]) => { await new Promise((done) => setTimeout(done, 550)); return target.batch(statements); };
     } });
     expect(await code(await call(`/v1/comments/${ID(1)}/replies`, { method: 'POST', token: shortKey, json: { body: 'x' }, idem: 'expired' }, { DB }))).toEqual([404, 'not_found']);
     expect(await one("SELECT COUNT(*) n FROM comments WHERE agent_id IS NOT NULL")).toEqual({ n: 0 });
