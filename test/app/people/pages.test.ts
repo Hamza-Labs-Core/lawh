@@ -204,7 +204,7 @@ describe('reading a page', () => {
   });
 
   it('the address of a page gives the app’s document, and nothing of the page', async () => {
-    for (const path of ['/p/one/a', '/p/nope/nope', '/settings', '/settings/agents', '/settings/data']) {
+    for (const path of ['/p/one/a', '/p/nope/nope', '/settings', '/settings/agents', '/settings/skill', '/settings/data']) {
       const response = await call('GET', path);
       expect([response.status, response.headers.get('Content-Type')]).toEqual([200, 'text/html; charset=utf-8']);
       expect(await response.text()).not.toContain('Page a');

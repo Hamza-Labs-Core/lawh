@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { type Agent, call, CallError, type DeletedPage, type FailedDelivery, type Listed, type Me, type MyActiveKey, type PeopleResponse, problemOf, type ProjectName, slugifyProject, type TeamItem, type TeamsResponse, type WebhookItem } from '../api';
 import { Failure, Fill, Heading, Link, useBusy, useSettings, useText } from '../app';
-import { day, digits, type Key } from '../i18n';
+import { day, digits, type Key, translate } from '../i18n';
 import { Account } from './Account';
 
 type Problem = 'offline' | 'wait' | 'failed' | 'notAllowed' | 'taken' | 'agreementOff' | 'badInput' | 'keyLate' | 'secretComment' | 'teamLimitConflict';
@@ -26,7 +26,7 @@ function Loading({ problem, load }: { problem: 'offline' | 'wait' | 'failed' | n
 }
 
 const PARTS: [path: string, title: Key, who: 'all' | 'managers' | 'teamManagers' | 'owner', need?: 'webhooks' | 'teams'][] = [
-  ['/settings', 'account', 'all'], ['/settings/people', 'people', 'teamManagers', 'teams'], ['/settings/teams', 'teams', 'teamManagers', 'teams'], ['/settings/agents', 'agents', 'managers'], ['/settings/projects', 'projects', 'owner'], ['/settings/deleted', 'deletedPages', 'managers'], ['/settings/webhooks', 'webhooks', 'managers', 'webhooks'], ['/settings/data', 'data', 'owner'],
+  ['/settings', 'account', 'all'], ['/settings/people', 'people', 'teamManagers', 'teams'], ['/settings/teams', 'teams', 'teamManagers', 'teams'], ['/settings/agents', 'agents', 'managers'], ['/settings/skill', 'agentSkill', 'all'], ['/settings/projects', 'projects', 'owner'], ['/settings/deleted', 'deletedPages', 'managers'], ['/settings/webhooks', 'webhooks', 'managers', 'webhooks'], ['/settings/data', 'data', 'owner'],
 ];
 
 export function Settings({ path, search = '', me, onChange }: { path: string; search?: string; me: Me; onChange: () => void }) {
@@ -42,6 +42,7 @@ export function Settings({ path, search = '', me, onChange }: { path: string; se
       {now[0] === '/settings/people' && <People me={me} />}
       {now[0] === '/settings/teams' && <Teams me={me} />}
       {now[0] === '/settings/agents' && <Agents me={me} afterReset={afterReset} />}
+      {now[0] === '/settings/skill' && <AgentSkill me={me} />}
       {now[0] === '/settings/projects' && <Projects me={me} />}
       {now[0] === '/settings/deleted' && <Deleted />}
       {now[0] === '/settings/webhooks' && <Webhooks />}
@@ -459,7 +460,13 @@ function Agents({ me, afterReset = false }: { me: Me; afterReset?: boolean }) {
         <>
           {made !== null && <NewKey secret={made} onDone={() => setMade(null)} />}
           {making && <MakeKey me={me} agents={items.filter((a) => a.isMine !== false)} onCancel={() => setMaking(false)} onMade={(secret) => { setMaking(false); setMade(secret); load(); }} />}
-          {!making && made === null && <button ref={newKey} class="primary fit" onClick={() => setMaking(true)}>{t('newKey')}</button>}
+          {!making && made === null && (
+            <div class="row skill-actions">
+              <button ref={newKey} class="primary fit" onClick={() => setMaking(true)}>{t('newKey')}</button>
+              <Link class="plain as-button" to="/settings/skill">{t('agentSkill')}</Link>
+              <Link class="plain as-button" to="/connect">{t('connectTitle')}</Link>
+            </div>
+          )}
           <p class="muted">{t('newKeyHelp')}</p>
           {items.length === 0 && <div class="card empty"><p>{t('noAgents')}</p></div>}
           <ul class="grid wide-cards">{items.map((agent) => <li key={agent.id}><AgentCard me={me} agent={agent} off={off} revoke={revoke} takeOver={takeOver} /></li>)}</ul>
@@ -567,6 +574,106 @@ function NewKey({ secret, onDone }: { secret: string; onDone: () => void }) {
       <button class="primary" onClick={() => { navigator.clipboard.writeText(secret).then(() => setCopied(true), () => setCopied(false)); }}>{t('copy')}</button>
       <button class="plain wide" onClick={onDone}>{t('keySaved')}</button>
     </div>
+  );
+}
+
+// ---- Agent skill setup
+
+function AgentSkill({ me }: { me: Me }) {
+  const t = useText(), { lang } = useSettings();
+  const [copiedId, setCopiedId] = useState<{ id: string; ok: boolean } | null>(null);
+  const origin = location.origin;
+  const skillUrl = `${origin}/connect.md`;
+  const cliUrl = `${origin}/lawh.mjs`;
+  const connectUrl = `${origin}/connect`;
+  const promptText = `Read ${skillUrl} and connect to this Lawh copy.`;
+  const installCmd = [
+    'mkdir -p ~/.agents/skills/lawh/scripts',
+    `curl -fsSL "${skillUrl}" -o ~/.agents/skills/lawh/SKILL.md`,
+    `curl -fsSL "${cliUrl}" -o ~/.agents/skills/lawh/scripts/lawh.mjs && chmod +x ~/.agents/skills/lawh/scripts/lawh.mjs`,
+  ].join('\n');
+  const cliCmd = [
+    `curl -fsSL "${cliUrl}" -o lawh.mjs && chmod +x lawh.mjs`,
+    `node lawh.mjs connect "${origin}" --client claude`,
+  ].join('\n');
+
+  const copyText = (id: string, value: string) => {
+    navigator.clipboard.writeText(value).then(
+      () => setCopiedId({ id, ok: true }),
+      () => setCopiedId({ id, ok: false }),
+    );
+  };
+
+  const links: { id: string; title: Key; help: Key; url: string; action: 'external' | 'download' | 'spa'; href: string; actionLabel: Key }[] = [
+    { id: 'doc', title: 'skillDocName', help: 'skillDocHelp', url: skillUrl, action: 'external', href: '/connect.md', actionLabel: 'open' },
+    { id: 'cli', title: 'skillCliName', help: 'skillCliHelp', url: cliUrl, action: 'download', href: '/lawh.mjs', actionLabel: 'download' },
+    { id: 'connect', title: 'skillConnectName', help: 'skillConnectHelp', url: connectUrl, action: 'spa', href: '/connect', actionLabel: 'open' },
+  ];
+
+  const blocks: { id: string; title: Key; help?: Key; value: string }[] = [
+    { id: 'prompt', title: 'skillPromptLabel', help: 'skillPromptHelp', value: promptText },
+    { id: 'install', title: 'skillInstallLabel', value: installCmd },
+    { id: 'terminal', title: 'skillCliLabel', value: cliCmd },
+  ];
+
+  return (
+    <>
+      <p class="muted">{t('agentSkillHelp')}</p>
+      {!me.isOwner && !me.manages && <p class="muted">{t('agentSkillManagersNote')}</p>}
+
+      <section class="card form">
+        <h2>{t('skillLinksTitle')}</h2>
+        <ul class="rows">
+          {links.map((item) => (
+            <li key={item.id}>
+              <div>
+                <strong>{t(item.title)}</strong>
+                <p class="muted">{t(item.help)}</p>
+                <p class="address cmd" dir="ltr">{item.url}</p>
+                <div aria-live="polite">
+                  {copiedId?.id === item.id && <p class={copiedId.ok ? 'done' : 'failure'}>{t(copiedId.ok ? 'copied' : 'notCopied')}</p>}
+                </div>
+              </div>
+              <div class="row">
+                {item.action === 'spa' ? (
+                  <Link class="plain as-button" to={item.href}>{t(item.actionLabel)}</Link>
+                ) : item.action === 'download' ? (
+                  <a class="plain as-button" href={item.href} download="lawh.mjs">{t(item.actionLabel)}</a>
+                ) : (
+                  <a class="plain as-button" href={item.href} target="_blank" rel="noopener">{t(item.actionLabel)}</a>
+                )}
+                <button
+                  type="button"
+                  class="plain"
+                  aria-label={translate(lang, 'copyNamed', { name: t(item.title) })}
+                  onClick={() => copyText(item.id, item.url)}
+                >{t('copy')}</button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section class="card form">
+        <h2>{t('skillQuickTitle')}</h2>
+        {blocks.map((block) => (
+          <div class="skill-block" key={block.id}>
+            <h3>{t(block.title)}</h3>
+            {block.help && <p class="muted">{t(block.help)}</p>}
+            <pre class="address cmd" dir="ltr" lang={lang === 'ar' ? 'en' : undefined}>{block.value}</pre>
+            <div aria-live="polite">
+              {copiedId?.id === block.id && <p class={copiedId.ok ? 'done' : 'failure'}>{t(copiedId.ok ? 'copied' : 'notCopied')}</p>}
+            </div>
+            <button
+              type="button"
+              class="plain"
+              aria-label={translate(lang, 'copyNamed', { name: t(block.title) })}
+              onClick={() => copyText(block.id, block.value)}
+            >{t('copy')}</button>
+          </div>
+        ))}
+      </section>
+    </>
   );
 }
 

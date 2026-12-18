@@ -67,15 +67,35 @@ test('who sees which settings', async ({ page, member, ask }) => {
   await wide(page);
   await ask([], { level: 3 });
   await open(page, member, '/settings');
-  await expect(page.locator('.chips a')).toHaveText(['Account']);
+  await expect(page.locator('.chips a')).toHaveText(['Account', 'Agent skill']);
   await expect(page.getByText('This device')).toBeVisible();
   await page.goto(`${APP}/settings/data`);
   await expect(page.getByRole('heading', { name: 'Signed in as Mona' })).toBeVisible();
   await expect(page.getByText('This device')).toBeVisible();
   await db(`UPDATE team_members SET level=4, set_by='o' WHERE member_id='${member}'`);
   await page.reload();
-  await expect(page.locator('.chips a')).toHaveText(['Account', 'People', 'Teams', 'Agents and keys', 'Deleted pages']);
+  await expect(page.locator('.chips a')).toHaveText(['Account', 'People', 'Teams', 'Agents and keys', 'Agent skill', 'Deleted pages']);
   await expect(page.getByText('This device')).toBeVisible();
+});
+
+test('every signed-in user can reach the Agent skill setup page and get working links', async ({ page, member, ask }) => {
+  await wide(page);
+  await ask([], { level: 1 });
+  await open(page, member, '/settings/skill');
+  await expect(page.getByRole('heading', { name: 'Direct links' })).toBeVisible();
+  await expect(page.getByText(`${APP}/connect.md`, { exact: true })).toBeVisible();
+  await expect(page.getByText(`${APP}/lawh.mjs`, { exact: true })).toBeVisible();
+  await expect(page.getByText(`${APP}/connect`, { exact: true })).toBeVisible();
+  await expect(page.getByText('Only the owner or a project manager can approve a new agent connection code.')).toBeVisible();
+  await expect(page.getByText(`Read ${APP}/connect.md and connect to this Lawh copy.`)).toBeVisible();
+
+  // Direct links serve the real skill doc and CLI script for this copy.
+  const skillDoc = await page.request.get(`${APP}/connect.md`);
+  expect(skillDoc.status()).toBe(200);
+  expect(await skillDoc.text()).toContain(APP);
+  const cliScript = await page.request.get(`${APP}/lawh.mjs`);
+  expect(cliScript.status()).toBe(200);
+  expect(await cliScript.text()).toContain('#!/usr/bin/env node');
 });
 
 test('a manager changes a page’s status, deletes it after a second press, and brings it back', async ({ page, member, ask }) => {
@@ -208,6 +228,7 @@ for (const lang of ['en', 'ar'] as const) for (const mode of ['dark', 'light'] a
         ...k.map((id, i) => `INSERT INTO agent_keys(id,agent_id,secret_hmac,scopes_json,created_at,expires_at,label) VALUES('${id}','${agent}','h','["pages:read","pages:write","decisions:read"]',${i},${Date.now() + 90 * 86_400_000},'${i ? 'laptop' : 'home-server'}')`),
         ...k.map((id) => `INSERT INTO agent_key_projects VALUES('${id}','${asked.project}')`), `UPDATE agent_keys SET revoked_at=${Date.now()} WHERE id='${k[0]!}'`);
       await open(page, member, '/settings'); await expect(page.locator('.rows li').first()).toBeVisible(); await check('settings-account');
+      await page.goto(`${APP}/settings/skill`); await expect(page.locator('.address').first()).toBeVisible(); await check('settings-skill');
       await page.goto(`${APP}/settings/agents`); await expect(page.locator('.rows li')).toHaveCount(2); await check('settings-agents');
       await page.locator('.primary').first().click(); await expect(page.locator('.check')).toHaveCount(6); await check('settings-key');
       await page.locator('form input').first().fill('ci'); await page.locator('.check').first().click(); await page.locator('form .primary').click(); await expect(page.locator('.address')).toBeVisible();

@@ -371,6 +371,22 @@ const TEXT = {
   turnPublicSiteOn: ['Turn public landing page on', 'تشغيل الصفحة التعريفية العامة'],
   turnPublicSiteOff: ['Turn public landing page off', 'إيقاف الصفحة التعريفية العامة'],
   previewPublicSite: ['Preview public landing page', 'معاينة الصفحة التعريفية العامة'],
+  agentSkill: ['Agent skill', 'مهارة الوكيل'],
+  agentSkillHelp: ['Give your coding agent these links to install the Lawh skill, download the CLI, and connect to this copy.', 'أعطِ وكيل البرمجة هذه الروابط لتثبيت مهارة لوح وتنزيل أداة سطر الأوامر والاتصال بهذه النسخة.'],
+  agentSkillManagersNote: ['Only the owner or a project manager can approve a new agent connection code.', 'المالك أو مدير المشروع فقط يمكنهما الموافقة على رمز اتصال وكيل جديد.'],
+  skillLinksTitle: ['Direct links', 'روابط مباشرة'],
+  skillDocName: ['Agent skill (SKILL.md)', 'مهارة الوكيل (SKILL.md)'],
+  skillDocHelp: ['Complete setup instructions and commands pre-filled with this copy’s address.', 'إرشادات الإعداد والأوامر الكاملة مع عنوان هذه النسخة جاهزًا.'],
+  skillCliName: ['Agent CLI (lawh.mjs)', 'أداة الوكيل (lawh.mjs)'],
+  skillCliHelp: ['Zero-dependency Node (>= 22) client matching this server version.', 'عميل Node (الإصدار ٢٢ أو أحدث) دون اعتماديات يطابق إصدار هذا الخادم.'],
+  skillConnectName: ['Approve an agent', 'الموافقة على وكيل'],
+  skillConnectHelp: ['Open this page to enter the 8-letter code when an agent asks to connect.', 'افتح هذه الصفحة لإدخال الرمز المكون من ٨ أحرف عندما يطلب وكيل الاتصال.'],
+  skillQuickTitle: ['Quick setup', 'إعداد سريع'],
+  skillPromptLabel: ['Tell your agent', 'أخبر وكيلك'],
+  skillPromptHelp: ['Paste this into Claude, Codex, Antigravity, or another coding agent.', 'الصق هذا في Claude أو Codex أو Antigravity أو أي وكيل برمجة آخر.'],
+  skillInstallLabel: ['Install as a local skill folder', 'التثبيت كمجلد مهارة محلي'],
+  skillCliLabel: ['Download and connect in a terminal', 'التنزيل والاتصال من الطرفية'],
+  copyNamed: ['Copy {name}', 'نسخ {name}'],
 } as const;
 
 export type Key = keyof typeof TEXT;
