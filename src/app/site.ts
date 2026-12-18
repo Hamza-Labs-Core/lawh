@@ -6,7 +6,7 @@ import { hasSessionCookie } from './people/session';
 import { isPublicSitePath, servePublicSite } from './publicSite';
 
 // Every page of the app is the same document; its script shows the screen for the address.
-const PAGES = /^\/(?:|sign-in|link|device|approve|connect|decisions|comments|settings(?:\/(?:agents|projects|deleted|data|webhooks|teams|people))?|p\/[a-z0-9][a-z0-9-]{0,79}\/[a-z0-9][a-z0-9-]{0,79})$/;
+const PAGES = /^\/(?:|sign-in|link|device|approve|connect|decisions|comments|settings(?:\/(?:skill|agents|projects|deleted|data|webhooks|teams|people))?|p\/[a-z0-9][a-z0-9-]{0,79}\/[a-z0-9][a-z0-9-]{0,79})$/;
 /** Reachable while the instance is off: sign-in, setup, and the static shell files they link to. */
 const OPEN = /^\/(?:|sign-in|link)$/;
 const ASSET = /^\/assets\/[a-z]+-[A-Za-z0-9]{8}\.(?:js|css)$/;

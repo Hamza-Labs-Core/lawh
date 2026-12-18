@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 import { call, CallError, formatCodeInput, type Me, problemOf, type ProjectName, slugifyProject } from '../api';
-import { Failure, Fill, go, Heading, useBusy, useSettings, useText } from '../app';
+import { Failure, Fill, go, Heading, Link, useBusy, useSettings, useText } from '../app';
 
 interface ConnectInfo {
   kind?: 'connect';
@@ -67,6 +67,7 @@ export function Connect({ me, onSignedOut }: { me: Me; onSignedOut: () => void }
       <section class="card narrow">
         <Heading>{t('connectTitle')}</Heading>
         <p class="muted">{t('connectManagersOnly')}</p>
+        <Link class="plain wide as-button" to="/settings/skill">{t('agentSkill')}</Link>
         <button class="plain wide" onClick={() => go('/')}>{t('back')}</button>
       </section>
     );
@@ -322,6 +323,7 @@ export function Connect({ me, onSignedOut }: { me: Me; onSignedOut: () => void }
           />
           <p class="muted">{t('connectWarn')}</p>
           <button class="primary" type="submit" disabled={busy}>{t('next')}</button>
+          <Link class="plain wide as-button" to="/settings/skill">{t('agentSkill')}</Link>
         </form>
       ) : (
         <form onSubmit={(event) => { event.preventDefault(); if (ready) approve(); }}>
