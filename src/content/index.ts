@@ -34,6 +34,21 @@ function contentHeaders(env: ContentEnv): Record<string, string> {
 
 const notFound = (): Response => errorResponse('not_found', 'Not found.');
 const CACHE = 'private, max-age=3600, immutable';
+// Bridge/viewer code and bridge-injected HTML change across Lawh upgrades even while a version token stays valid for an hour.
+const RUNTIME_CACHE = 'private, no-cache';
+
+function etagOf(text: string): string {
+  let a = 0x811c9dc5, b = 0x9e3779b9;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    a = Math.imul(a ^ c, 0x01000193);
+    b = Math.imul(b ^ c, 0x85ebca6b);
+  }
+  return `"lawh-${(a >>> 0).toString(16).padStart(8, '0')}${(b >>> 0).toString(16).padStart(8, '0')}"`;
+}
+
+const BRIDGE_ETAG = etagOf(BRIDGE);
+const VIEWER_JS_ETAG = etagOf(VIEWER);
 
 interface FileRow { path: string | null; media_type: string; sha256: string; bytes: number; r2_key: string }
 
@@ -59,22 +74,33 @@ async function serve(request: Request, env: ContentEnv): Promise<Response> {
      LEFT JOIN version_files f ON f.version_id = v.id AND f.path = ? LEFT JOIN blobs b ON b.sha256 = f.sha256 WHERE v.id = ?`,
   ).bind(path, versionId).first<FileRow>();
   if (!file) return notFound();
-  const script = path === '_lawh/bridge.js' ? BRIDGE : path === '_lawh/viewer.js' ? VIEWER : null;
-  if (script !== null) return new Response(request.method === 'HEAD' ? null : script, { headers: { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': CACHE } });
+  const script = path === '_lawh/bridge.js' ? { body: BRIDGE, etag: BRIDGE_ETAG } : path === '_lawh/viewer.js' ? { body: VIEWER, etag: VIEWER_JS_ETAG } : null;
+  if (script !== null) {
+    const headers = { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': RUNTIME_CACHE, ETag: script.etag };
+    if (matchesEtag(request.headers.get('If-None-Match'), script.etag)) return new Response(null, { status: 304, headers });
+    return new Response(request.method === 'HEAD' ? null : script.body, { headers });
+  }
   if (path === '_lawh/viewer') {
     // Nothing inline runs here, and it reaches nothing but this version's images.
     const { app, content } = origins(env);
-    return new Response(request.method === 'HEAD' ? null : VIEWER_HTML(match[1]!, app), { headers: {
-      'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': CACHE,
+    const body = VIEWER_HTML(match[1]!, app);
+    const etag = etagOf(body);
+    const headers = {
+      'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': RUNTIME_CACHE, ETag: etag,
       'Content-Security-Policy': `sandbox allow-scripts; default-src 'none'; script-src ${content}; style-src 'unsafe-inline'; img-src ${content} blob:; base-uri 'none'; form-action 'none'; frame-ancestors ${app}; webrtc 'block'`,
-    } });
+    };
+    if (matchesEtag(request.headers.get('If-None-Match'), etag)) return new Response(null, { status: 304, headers });
+    return new Response(request.method === 'HEAD' ? null : body, { headers });
   }
   if (file.path === null) return notFound();
 
   const html = file.media_type.startsWith('text/html');
-  const headers = new Headers({ 'Content-Type': file.media_type, 'Cache-Control': CACHE });
-  if (!html) { headers.set('ETag', `"${file.sha256}"`); headers.set('Accept-Ranges', 'bytes'); }
-  if (!html && matchesEtag(request.headers.get('If-None-Match'), `"${file.sha256}"`)) return new Response(null, { status: 304, headers });
+  const app = origins(env).app;
+  const mode = url.searchParams.get('mode') === 'light' ? 'light' : 'dark', lang = url.searchParams.get('lang') === 'ar' ? 'ar' : 'en';
+  const etag = html ? etagOf(`${file.sha256}:${mode}:${lang}:${app}:${BRIDGE_ETAG}`) : `"${file.sha256}"`;
+  const headers = new Headers({ 'Content-Type': file.media_type, 'Cache-Control': html ? RUNTIME_CACHE : CACHE, ETag: etag });
+  if (!html) headers.set('Accept-Ranges', 'bytes');
+  if (matchesEtag(request.headers.get('If-None-Match'), etag)) return new Response(null, { status: 304, headers });
 
   if (request.method === 'HEAD') {
     if (!(await env.FILES.head(file.r2_key))) throw new Error('R2 object missing');
@@ -85,7 +111,7 @@ async function serve(request: Request, env: ContentEnv): Promise<Response> {
   if (range === 'none') return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${file.bytes}`, 'Cache-Control': 'no-store' } });
   const object = await env.FILES.get(file.r2_key, range ? { range } : {});
   if (!object) throw new Error('R2 object missing');
-  if (html) return withBridge(new Response(object.body, { headers }), url, match[1]!, origins(env).app);
+  if (html) return withBridge(new Response(object.body, { headers }), mode, lang, match[1]!, app);
   if (!range) {
     headers.set('Content-Length', String(file.bytes));
     return new Response(object.body, { headers });
@@ -109,8 +135,7 @@ function readRange(header: string | null, size: number): { offset: number; lengt
 }
 
 /** Adds the bridge at the end of the body, and the theme and language where the page's first style rule can use them. */
-function withBridge(response: Response, url: URL, token: string, app: string): Response {
-  const mode = url.searchParams.get('mode') === 'light' ? 'light' : 'dark', lang = url.searchParams.get('lang') === 'ar' ? 'ar' : 'en';
+function withBridge(response: Response, mode: 'dark' | 'light', lang: 'en' | 'ar', token: string, app: string): Response {
   const script = `<script src="/${token}/_lawh/bridge.js" data-app="${app}" data-mode="${mode}" data-lang="${lang}"></script>`;
   let added = false;
   return new HTMLRewriter()
