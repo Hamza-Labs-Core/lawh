@@ -10,7 +10,7 @@ db.executescript(schema)
 
 Q = {
  "sessions of passkey": "SELECT 1 FROM sessions WHERE passkey_id=?",
- "inbox": "SELECT d.id FROM decisions d INDEXED BY decisions_inbox CROSS JOIN pages p ON p.id=d.page_id AND p.deleted_at IS NULL WHERE d.status IN ('open','stale') AND (d.updated_at,d.id)>(?,?) ORDER BY d.updated_at,d.id LIMIT 50",
+ "inbox": "SELECT d.id FROM decisions d INDEXED BY decisions_inbox CROSS JOIN pages p ON p.id=d.page_id AND p.deleted_at IS NULL AND p.status='in_review' WHERE d.status IN ('open','stale') AND (d.updated_at,d.id)>(?,?) ORDER BY d.updated_at,d.id LIMIT 50",
  "expired links": "DELETE FROM access_links WHERE expires_at<? AND (used_at IS NOT NULL OR kind<>'invite')",
  "level on project": "SELECT MAX(level) FROM project_access WHERE member_id=? AND project_id=?",
  "member's projects": "SELECT project_id,level FROM project_access WHERE member_id=?",
@@ -27,7 +27,7 @@ Q = {
  "cancel who they sent a link": "UPDATE members SET removed_at=1 WHERE joined_at IS NULL AND removed_at IS NULL AND id IN (SELECT member_id FROM access_links WHERE created_by=? AND used_at IS NULL)",
  "cancel who a team invited": "UPDATE members SET removed_at=1 WHERE joined_at IS NULL AND removed_at IS NULL AND id IN (SELECT member_id FROM access_links WHERE team_id=? AND used_at IS NULL)",
  "keys of project": "SELECT key_id FROM agent_key_projects WHERE project_id=?",
- "inbox in project": "SELECT d.id FROM decisions d INDEXED BY decisions_project_inbox CROSS JOIN pages p ON p.id=d.page_id AND p.deleted_at IS NULL WHERE d.project_id=? AND d.status IN ('open','stale') AND (d.updated_at,d.id)>(?,?) ORDER BY d.updated_at,d.id LIMIT 50",
+ "inbox in project": "SELECT d.id FROM decisions d INDEXED BY decisions_project_inbox CROSS JOIN pages p ON p.id=d.page_id AND p.deleted_at IS NULL AND p.status='in_review' WHERE d.project_id=? AND d.status IN ('open','stale') AND (d.updated_at,d.id)>(?,?) ORDER BY d.updated_at,d.id LIMIT 50",
  "members of team": "SELECT m.id,m.name,t.level FROM team_members t JOIN members m ON m.id=t.member_id WHERE t.team_id=?",
  "projects of team": "SELECT p.id FROM team_projects t JOIN projects p ON p.id=t.project_id WHERE t.team_id=?",
  "teams on project": "SELECT t.id FROM team_projects x JOIN teams t ON t.id=x.team_id WHERE x.project_id=?",
@@ -86,8 +86,8 @@ Q = {
  "projects that need agreement": "UPDATE projects SET answers_needed=1 WHERE answers_needed>1",
  "answer history": "SELECT * FROM decision_answers WHERE decision_id=? ORDER BY seq DESC LIMIT 500",
  "decisions of page by key": "SELECT id,key FROM decisions WHERE page_id=? AND key>? ORDER BY key LIMIT 31",
- "waiting in project": "SELECT d.id FROM decisions d INDEXED BY decisions_project_inbox CROSS JOIN pages p ON p.id=d.page_id AND p.deleted_at IS NULL WHERE d.project_id=? AND d.status IN ('open','stale') AND (d.updated_at,d.id)>(?,?) AND (EXISTS (SELECT 1 FROM projects n WHERE n.id=d.project_id AND n.answers_needed>1) AND EXISTS (SELECT 1 FROM decision_answers a WHERE a.decision_id=d.id AND a.member_id=? AND a.revision=d.revision)) ORDER BY d.updated_at,d.id LIMIT 50",
- "to answer anywhere": "SELECT d.id FROM decisions d INDEXED BY decisions_inbox CROSS JOIN pages p ON p.id=d.page_id AND p.deleted_at IS NULL WHERE d.status IN ('open','stale') AND (d.updated_at,d.id)>(?,?) AND NOT (EXISTS (SELECT 1 FROM projects n WHERE n.id=d.project_id AND n.answers_needed>1) AND EXISTS (SELECT 1 FROM decision_answers a WHERE a.decision_id=d.id AND a.member_id=? AND a.revision=d.revision)) ORDER BY d.updated_at,d.id LIMIT 50",
+ "waiting in project": "SELECT d.id FROM decisions d INDEXED BY decisions_project_inbox CROSS JOIN pages p ON p.id=d.page_id AND p.deleted_at IS NULL AND p.status='in_review' WHERE d.project_id=? AND d.status IN ('open','stale') AND (d.updated_at,d.id)>(?,?) AND (EXISTS (SELECT 1 FROM projects n WHERE n.id=d.project_id AND n.answers_needed>1) AND EXISTS (SELECT 1 FROM decision_answers a WHERE a.decision_id=d.id AND a.member_id=? AND a.revision=d.revision)) ORDER BY d.updated_at,d.id LIMIT 50",
+ "to answer anywhere": "SELECT d.id FROM decisions d INDEXED BY decisions_inbox CROSS JOIN pages p ON p.id=d.page_id AND p.deleted_at IS NULL AND p.status='in_review' WHERE d.status IN ('open','stale') AND (d.updated_at,d.id)>(?,?) AND NOT (EXISTS (SELECT 1 FROM projects n WHERE n.id=d.project_id AND n.answers_needed>1) AND EXISTS (SELECT 1 FROM decision_answers a WHERE a.decision_id=d.id AND a.member_id=? AND a.revision=d.revision)) ORDER BY d.updated_at,d.id LIMIT 50",
  "answered": "SELECT d.id FROM decisions d CROSS JOIN pages p ON p.id=d.page_id AND p.deleted_at IS NULL WHERE d.status='answered' AND (d.updated_at,d.id)<(?,?) ORDER BY d.updated_at DESC,d.id DESC LIMIT 50",
  "answered in project": "SELECT d.id FROM decisions d CROSS JOIN pages p ON p.id=d.page_id AND p.deleted_at IS NULL WHERE d.project_id=? AND d.status='answered' AND (d.updated_at,d.id)<(?,?) ORDER BY d.updated_at DESC,d.id DESC LIMIT 50",
  "last open decision": "SELECT 1 FROM decisions d WHERE d.page_id=? AND d.status IN ('open','stale')",

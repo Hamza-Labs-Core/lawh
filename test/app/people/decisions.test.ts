@@ -8,13 +8,13 @@ const decision = (n: number, page = 'a', project = 'p1') => [
   `INSERT INTO decisions(id,page_id,project_id,key,position,created_at,updated_at) VALUES('${ID(n)}','${page}','${project}','k${n}',${n},1,${n})`,
   `INSERT INTO decision_revisions(decision_id,revision,question,options_json,version_n,created_at) VALUES('${ID(n)}',1,'Question ${n}?','${OPTIONS}',1,1)`];
 
-/** Projects p1 and p2 in team t1, p3 in none. Page a (p1, in review) asks 1 and 2, page b (p2) asks 3, page c (p3) asks 4. */
+/** Projects p1 and p2 in team t1, p3 in none. Page a (p1, in review) asks 1 and 2, page b (p2, in review) asks 3, page c (p3, in review) asks 4. */
 beforeEach(async () => {
   await seed();
   await sql(
     "INSERT INTO projects(id,slug,name_en,name_ar,created_at) VALUES('p1','one','One','واحد',1),('p2','two','Two','اثنان',1),('p3','three','Three','ثلاثة',1)",
     "INSERT INTO team_projects(team_id,project_id) VALUES('t1','p1'),('t1','p2')", "UPDATE members SET joined_at=1", "INSERT INTO agents(id,member_id,name,created_at) VALUES('a','o','bot',1)",
-    ...['a:p1:in_review', 'b:p2:draft', 'c:p3:draft'].map((s) => { const [slug, project, status] = s.split(':'); return `INSERT INTO pages(id,project_id,slug,title,status,created_by,created_at,updated_at) VALUES('${slug}','${project}','${slug}','Page ${slug}','${status}','a',1,1)`; }),
+    ...['a:p1:in_review', 'b:p2:in_review', 'c:p3:in_review'].map((s) => { const [slug, project, status] = s.split(':'); return `INSERT INTO pages(id,project_id,slug,title,status,created_by,created_at,updated_at) VALUES('${slug}','${project}','${slug}','Page ${slug}','${status}','a',1,1)`; }),
     ...decision(1), ...decision(2), ...decision(3, 'b', 'p2'), ...decision(4, 'c', 'p3'),
   );
 });
@@ -99,6 +99,7 @@ describe('answering', () => {
     expect((await env.DB.prepare("SELECT subject_id, actor_type, actor_id FROM events WHERE type='page.status'").all()).results).toEqual([{ subject_id: 'a', actor_type: 'person', actor_id: 'o' }]);
     expect((await one<{ t: number }>("SELECT updated_at t FROM pages WHERE id='a'"))!.t).toBeGreaterThan(1);
     // A draft stays a draft.
+    await sql("UPDATE pages SET status='draft' WHERE id='b'");
     await answer(cookie, 3);
     expect(await pageStatus('b')).toBe('draft');
     // Back in review: a changed answer decides it again.
@@ -198,6 +199,39 @@ describe('the lists', () => {
     await sql("UPDATE team_members SET level=2, set_by='o' WHERE member_id='m'");
     for (const show of ['open', 'waiting', 'answered']) expect(await shown(cookie, show)).toBe('');
     expect(await json(await api('GET', '/decisions/count', { cookie }))).toEqual({ count: 0, more: false });
+  });
+
+  it('pages not in review are excluded from the decisions inbox and count, while staying readable on the page and in answered', async () => {
+    const owner = (await enter('o')).cookie, cookie = await member(3);
+    await sql("UPDATE projects SET answers_needed=2 WHERE id='p1'");
+    await answer(cookie, 1);
+    expect([await shown(owner), await shown(cookie), await shown(cookie, 'waiting')]).toEqual(['k2,k3,k4,k1', 'k2,k3', 'k1']);
+    expect(await json(await api('GET', '/decisions/count', { cookie: owner }))).toEqual({ count: 4, more: false });
+    expect(await json(await api('GET', '/decisions/count', { cookie }))).toEqual({ count: 2, more: false });
+
+    // Moving pages to draft, decided, or archived removes them from open, waiting, and the badge count.
+    await sql(
+      "UPDATE pages SET status='draft' WHERE id='a'",
+      "UPDATE pages SET status='archived' WHERE id='b'",
+      "UPDATE pages SET status='decided' WHERE id='c'",
+    );
+    expect([await shown(owner), await shown(owner, 'waiting'), await shown(cookie), await shown(cookie, 'waiting')]).toEqual(['', '', '', '']);
+    expect(await json(await api('GET', '/decisions/count', { cookie: owner }))).toEqual({ count: 0, more: false });
+    expect(await json(await api('GET', '/decisions/count', { cookie }))).toEqual({ count: 0, more: false });
+    // Even stale decisions on non-in-review pages stay out of the inbox.
+    await sql(`UPDATE decisions SET status='stale' WHERE id='${ID(2)}'`);
+    expect(await shown(owner)).toBe('');
+    expect(await json(await api('GET', '/decisions/count', { cookie: owner }))).toEqual({ count: 0, more: false });
+    // Decisions remain visible directly on the page itself.
+    expect((await json(await api('GET', '/projects/one/pages/a/decisions', { cookie }))).items.map((d: { key: string }) => d.key)).toEqual(['k1', 'k2']);
+    // Answered decisions on decided/archived pages still appear in Answered.
+    await answer(owner, 3);
+    expect(await shown(owner, 'answered')).toBe('k3');
+    // Putting a page back in review restores its open/stale/waiting items to the inbox and count.
+    await sql("UPDATE pages SET status='in_review' WHERE id='a'");
+    expect([await shown(owner), await shown(cookie), await shown(cookie, 'waiting')]).toEqual(['k2,k1', 'k2', 'k1']);
+    expect(await json(await api('GET', '/decisions/count', { cookie: owner }))).toEqual({ count: 2, more: false });
+    expect(await json(await api('GET', '/decisions/count', { cookie }))).toEqual({ count: 1, more: false });
   });
 
   it('answered ones leave the open list, newest first; a stale one is open again', async () => {
