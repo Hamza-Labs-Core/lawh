@@ -192,6 +192,22 @@ describe('pages', () => {
     expect(text).not.toMatch(/<\/script/i);
   });
 
+  it('revalidates bridge, viewer, and injected HTML with ETags instead of immutable caching', async () => {
+    for (const path of ['_lawh/bridge.js', '_lawh/viewer.js', '_lawh/viewer', 'index.html?mode=dark&lang=en']) {
+      const first = await call(`/${token}/${path}`);
+      expect(first.status, path).toBe(200);
+      expect(first.headers.get('Cache-Control'), path).toBe('private, no-cache');
+      const etag = first.headers.get('ETag');
+      expect(etag, path).toMatch(/^"lawh-[0-9a-f]{16}"$/);
+      const cached = await call(`/${token}/${path}`, { headers: { 'If-None-Match': etag! } });
+      expect([path, cached.status, await cached.text()]).toEqual([path, 304, '']);
+      expect((await call(`/${token}/${path}`, { headers: { 'If-None-Match': '"stale"' } })).status, path).toBe(200);
+    }
+    const darkTag = (await call(`/${token}/index.html?mode=dark&lang=en`)).headers.get('ETag');
+    const lightTag = (await call(`/${token}/index.html?mode=light&lang=en`)).headers.get('ETag');
+    expect(darkTag).not.toBe(lightTag);
+  });
+
   it('sends the sandbox and the rest with every response', async () => {
     for (const path of [`/${token}/index.html`, `/${token}/app.js`, `/${token}/_lawh/bridge.js`, `/${token}/nope`, '/']) {
       const { headers } = await call(path);
