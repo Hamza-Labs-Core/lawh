@@ -20,11 +20,13 @@ async function publishVersion(
     baseVersion,
     html,
     title,
+    status,
     decisions,
   }: {
     baseVersion: number;
     html: string;
     title?: string;
+    status?: 'draft' | 'in_review' | 'archived';
     decisions?: { key: string; question: string; options: { id: string; label: string; detail?: string; cost?: string }[] }[];
   },
 ): Promise<void> {
@@ -51,7 +53,7 @@ async function publishVersion(
     data: {
       baseVersion,
       entry: 'index.html',
-      page: title ? { title } : {},
+      page: { ...(title && { title }), ...(status && { status }) },
       files: [{ path: 'index.html', sha256: hash, bytes }],
       ...(decisions ? { decisions } : {}),
     },
@@ -161,10 +163,11 @@ test('decisions inbox updates live when a new decision is published and keeps an
     await firstCard.getByRole('button', { name: 'Record decision' }).click();
     await expect(firstCard.getByText('Recorded.')).toBeVisible();
 
-    // Agent adds a second question -> appears live in the Decisions inbox!
+    // Agent adds a second question and puts the page back in review -> appears live in the Decisions inbox!
     await publishVersion(ownerPage, asked, {
       baseVersion: 1,
       html: '<!doctype html><html><body><h1>V2</h1></body></html>',
+      status: 'in_review',
       decisions: [
         { key: 'k0', question: 'First live ask?', options: OPTIONS },
         { key: 'k1', question: 'Brand new live ask?', options: OPTIONS },
