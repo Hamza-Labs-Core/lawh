@@ -62,6 +62,24 @@ export const BRIDGE = `(function () {
     if (href && typeof href === 'object') href = href.baseVal;
     return href || link.getAttribute('href') || link.getAttributeNS('http://www.w3.org/1999/xlink', 'href') || '';
   };
+  var IMAGE_EXT = /\\.(?:png|jpe?g|gif|webp|avif|ico|svg)$/i;
+  var sameVersionImagePath = function (link) {
+    if (!link) return null;
+    var raw = target(link);
+    if (!raw) return null;
+    var here = new URL(location.href), url;
+    try { url = new URL(raw, document.baseURI); } catch (e) { return null; }
+    if (url.origin !== here.origin) return null;
+    var parts = url.pathname.split('/');
+    if (parts[1] !== here.pathname.split('/')[1]) return null;
+    var decoded;
+    try { decoded = parts.slice(2).map(decodeURIComponent); } catch (e) { return null; }
+    if (!decoded.length || decoded.some(function (s) { return !s || s === '.' || s === '..' || s.indexOf('/') !== -1; })) return null;
+    var path = decoded.join('/');
+    if (path.length > 512 || /^_lawh(\\/|$)/i.test(path) || !IMAGE_EXT.test(path)) return null;
+    return path;
+  };
+  var lastLink = null;
   addEventListener('click', function (event) {
     if (event.defaultPrevented || event.button !== 0) return;
     var at = event.target;
@@ -72,6 +90,22 @@ export const BRIDGE = `(function () {
     if (!raw) return;
     try { url = new URL(raw, document.baseURI); } catch (e) { event.preventDefault(); return; }
     if (url.origin === here.origin && url.pathname.split('/')[1] === here.pathname.split('/')[1]) {
+      var imagePath = !at.closest('[data-lawh-viewer="off"]') ? sameVersionImagePath(link) : null;
+      if (imagePath !== null) {
+        event.preventDefault();
+        var all = media();
+        for (var el = at; el && el !== link.parentElement; el = el.parentElement) {
+          var idx = all.indexOf(el);
+          if (idx !== -1) { openMedia(idx, all); return; }
+        }
+        for (var i = 0; i < all.length; i++) {
+          if (link.contains(all[i])) { openMedia(i, all); return; }
+        }
+        lastLink = link;
+        var linkLabel = Array.from(String(link.getAttribute('aria-label') || link.getAttribute('title') || link.textContent || '').trim().replace(/\\s+/g, ' ').slice(0, 1000)).slice(0, 100).join('');
+        parent.postMessage({ type: 'lawh:open-media', asked: false, index: 0, total: 1, label: linkLabel, background: backgroundOf(link), anchors: anchorsOf(link), kind: 'image', path: imagePath }, app);
+        return;
+      }
       // Another file of this page: it keeps the theme and language.
       if ((url.pathname === here.pathname && url.search === here.search) || typeof link.href !== 'string') return;
       if (root.dataset.lawhMode) url.searchParams.set('mode', root.dataset.lawhMode);
@@ -82,11 +116,13 @@ export const BRIDGE = `(function () {
     event.preventDefault();
     if (url.protocol === 'https:' && url.href.length <= 2000) send('open-link', { url: url.href });
   });
-  // Pictures open full size. What is part of a link or a control keeps its own meaning, and so does anything marked
-  // data-lawh-viewer="off" or hidden from assistive technology.
-  var SKIP = 'a[*|href],button,input,select,textarea,label,summary,[role=button],[contenteditable]:not([contenteditable=false]),[aria-hidden=true],[data-lawh-viewer="off"]';
+  // Pictures open full size, including links to same-version images. What belongs to another link or a control keeps its
+  // own meaning, and so does anything marked data-lawh-viewer="off" or hidden from assistive technology.
+  var SKIP = 'button,input,select,textarea,label,summary,[role=button],[contenteditable]:not([contenteditable=false]),[aria-hidden=true],[data-lawh-viewer="off"]';
   var isMedia = function (el) {
     if (el.closest(SKIP) || el.matches('[role=presentation],[role=none]') || (el.parentNode && el.parentNode.closest && el.parentNode.closest('svg'))) return false;
+    var link = el.closest('a[*|href]');
+    if (link && sameVersionImagePath(link) === null) return false;
     var box = el.getBoundingClientRect();
     return box.width >= 24 && box.height >= 24 && getComputedStyle(el).visibility !== 'hidden';
   };
@@ -97,7 +133,7 @@ export const BRIDGE = `(function () {
   (document.head || root).prepend(sheet);
   var mark = function () {
     media().forEach(function (el) {
-      if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '0');
+      if (!el.hasAttribute('tabindex') && !el.closest('a[*|href]')) el.setAttribute('tabindex', '0');
       el.setAttribute('data-lawh-zoom', '');
     });
   };
@@ -110,7 +146,6 @@ export const BRIDGE = `(function () {
   // What is behind it, all layers together, as one plain color: whatever way the page writes colors.
   var backgroundOf = function (el) {
     var layers = [], one = document.createElement('canvas');
-    for (var at = el; at && at.nodeType === 1; at = at.parentElement) layers.push(getComputedStyle(at).backgroundColor);
     one.width = one.height = 1;
     var ink = one.getContext('2d', { willReadFrequently: true });
     var isLightColor = function (value) {
@@ -119,11 +154,23 @@ export const BRIDGE = `(function () {
       var c = ink.getImageData(0, 0, 1, 1).data;
       return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] > 127;
     };
-    var darkPage = /dark/.test(getComputedStyle(root).colorScheme)
-      || (document.body && /dark/.test(getComputedStyle(document.body).colorScheme))
-      || /dark/.test(getComputedStyle(el).colorScheme)
-      || isLightColor(getComputedStyle(el).color)
-      || (document.body && isLightColor(getComputedStyle(document.body).color));
+    var isDarkFill = function (value) {
+      ink.clearRect(0, 0, 1, 1);
+      ink.fillStyle = 'rgba(0, 0, 0, 0)';
+      ink.fillStyle = value; ink.fillRect(0, 0, 1, 1);
+      var c = ink.getImageData(0, 0, 1, 1).data;
+      return c[3] > 0 && 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] <= 127;
+    };
+    var darkPage = false;
+    for (var at = el; at && at.nodeType === 1; at = at.parentElement) {
+      var st = getComputedStyle(at);
+      layers.push(st.backgroundColor);
+      if (/dark/.test(st.colorScheme) || isLightColor(st.color) || isDarkFill(st.backgroundColor)) darkPage = true;
+    }
+    if (!darkPage && document.body) {
+      var bst = getComputedStyle(document.body);
+      if (/dark/.test(bst.colorScheme) || isLightColor(bst.color) || isDarkFill(bst.backgroundColor)) darkPage = true;
+    }
     ink.fillStyle = root.dataset.lawhMode === 'light' ? 'rgb(246, 244, 239)' : 'rgb(18, 22, 26)';
     // In a dark app, a page that says nothing about its colors is drawn on white.
     if (root.dataset.lawhMode !== 'light' && !darkPage) ink.fillStyle = 'rgb(255, 255, 255)';
@@ -189,6 +236,8 @@ export const BRIDGE = `(function () {
     return text.length > MAX_SVG ? { kind: 'none' } : { kind: 'svg', text: text, width: w, height: h };
   };
   var picture = function (el) {
+    var linkedPath = sameVersionImagePath(el.closest && el.closest('a[*|href]'));
+    if (linkedPath !== null) return Promise.resolve({ kind: 'image', path: linkedPath });
     if (el.tagName.toLowerCase() === 'svg') return Promise.resolve(drawing(el));
     if (el.tagName === 'IMG') {
       var url = new URL(el.currentSrc || el.src, document.baseURI), here = new URL(location.href), parts = url.pathname.split('/');
@@ -223,6 +272,7 @@ export const BRIDGE = `(function () {
   };
   // asked: the app wants it, for its arrows.
   var openMedia = function (index, all, asked) {
+    lastLink = null;
     var el = all[index];
     // The page took it away since: said, so the arrows don't wait.
     if (!el) { if (index >= 0 && index < 500) parent.postMessage({ type: 'lawh:open-media', asked: asked, kind: 'none', index: index, total: index + 1, label: '', background: 'rgb(0, 0, 0)', anchors: [] }, app); return; }
@@ -265,13 +315,21 @@ export const BRIDGE = `(function () {
     if (event.source !== parent || event.origin !== app || !event.data) return;
     if (event.data.type === 'lawh:go-to') goTo(String(event.data.id || ''));
     if (event.data.type === 'lawh:show-media') openMedia(Number(event.data.index), media(), true);
-    if (event.data.type === 'lawh:focus-media') { var el = media()[Number(event.data.index)]; if (el) el.focus(); }
+    if (event.data.type === 'lawh:focus-media') {
+      if (lastLink && lastLink.isConnected) { var back = lastLink; lastLink = null; back.focus(); }
+      else {
+        var el = media()[Number(event.data.index)];
+        if (el) (el.hasAttribute('tabindex') ? el : el.closest('a[*|href]') || el).focus();
+      }
+    }
   });
   var ready = function () {
     outline(); scroll(); mark();
     var soon = 0;
-    new MutationObserver(function () { clearTimeout(soon); soon = setTimeout(mark, 300); }).observe(document.body || root, { childList: true, subtree: true });
+    var scheduleMark = function () { clearTimeout(soon); soon = setTimeout(mark, 300); };
+    new MutationObserver(scheduleMark).observe(document.body || root, { childList: true, subtree: true });
     addEventListener('load', mark);
+    addEventListener('load', scheduleMark, true);
   };
   if (document.readyState === 'loading') addEventListener('DOMContentLoaded', ready); else ready();
 })();
