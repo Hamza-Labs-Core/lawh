@@ -94,7 +94,7 @@ Published pages run inside a strict opaque-origin sandbox (`<iframe sandbox="all
    ]
    ```
    Put the recommended option first. Set optional `"section"` on each decision to an HTML element `id` in your page so Lawh renders a single jump-to-bookmark link for that question both beside the page and in the Decisions inbox (headings whose `id` matches a decision's `key` also auto-link). Keep `key` stable across versions; changing wording or options after an answer marks the decision `stale` and asks people again while preserving history (updating a decision's `section` bookmark alone does not mark it `stale`).
-8. **Full-size pictures & charts.** Standard `<img>`, inline `<svg>`, and `<canvas>` elements (at least 64×64 px, not inside links/buttons) open automatically in Lawh's full-size zoomable viewer when clicked.
+8. **Full-size pictures & charts.** Standard `<img>`, inline `<svg>`, and `<canvas>` elements (at least 24×24 px, not inside buttons or external/page links) — including `<a href="image.png"><img ...></a>` links to same-version images — open automatically in Lawh's dark full-size zoomable viewer when clicked.
 9. **Use `status: "in_review"`** when a page is ready for people's decisions, and leave `status: "draft"` while iterating.
 
 ## 5. Listening for Answers & Comments in the Background

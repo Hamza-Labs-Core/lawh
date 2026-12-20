@@ -229,6 +229,80 @@ test('the viewer stays dark around a picture and behind pictures on dark-styled 
   });
   await inside(page).locator('svg').click();
   expect(await color(page)).toEqual([18, 22, 26, 255]);
+  await page.keyboard.press('Escape');
+  await expect(viewer(page)).toHaveCount(0);
+  await page.waitForTimeout(800);
+
+  // Semi-transparent dark ancestor without color-scheme or light body color composites over dark, never white.
+  await inside(page).locator('body').evaluate((body) => {
+    body.style.backgroundImage = '';
+    body.style.color = '';
+    const wrap = document.createElement('div');
+    wrap.style.background = 'rgba(17, 17, 17, 0.85)';
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.id = 'dark-wrap-svg';
+    svg.setAttribute('width', '120');
+    svg.setAttribute('height', '60');
+    wrap.append(svg);
+    body.append(wrap);
+  });
+  await expect(inside(page).locator('#dark-wrap-svg')).toHaveAttribute('data-lawh-zoom', '');
+  await inside(page).locator('#dark-wrap-svg').click();
+  const wrappedBg = await color(page);
+  expect(wrappedBg[0]!).toBeLessThan(30);
+  expect(wrappedBg[1]!).toBeLessThan(30);
+  expect(wrappedBg[2]!).toBeLessThan(30);
+});
+
+test('same-version image links open in the dark viewer instead of navigating the frame to a raw image', async ({ page, member }) => {
+  await open(page, member);
+  await inside(page).locator('body').evaluate((body) => {
+    const add = (html: string) => {
+      const box = document.createElement('div');
+      box.innerHTML = html;
+      body.append(box.firstElementChild!);
+    };
+    add('<a id="linked-img" href="photo%20one.png"><img src="drawing.svg" alt="Linked full photo" width="100" height="60"></a>');
+    add('<a id="linked-blank" href="photo%20one.png" target="_blank"><img src="photo%20one.png" alt="Blank target photo" width="100" height="60"></a>');
+    add('<a id="linked-text" href="photo%20one.png">Open full size</a>');
+    add('<a id="linked-ext" href="https://example.com/photo.png"><img src="drawing.svg" alt="External image" width="80" height="40"></a>');
+  });
+  // MutationObserver marks newly added same-version image links with zoom cursor and no nested tabindex.
+  await expect(inside(page).locator('#linked-img img')).toHaveAttribute('data-lawh-zoom', '');
+  expect(await inside(page).locator('#linked-img img').getAttribute('tabindex')).toBeNull();
+
+  // Clicking <a href="photo one.png"><img src="drawing.svg"></a> opens the linked PNG in the dark viewer without leaving the page.
+  await inside(page).locator('#linked-img img').click();
+  await expect(label(page)).toHaveText('Linked full photo');
+  expect(await color(page, [0.45, 0.5])).toEqual([255, 0, 0, 255]);
+  expect(page.frames().some((f) => f.url().includes('/index.html'))).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(viewer(page)).toHaveCount(0);
+  await expect.poll(() => page.frames().find((f) => f.url().includes('/index.html'))!.evaluate(() => document.activeElement?.id)).toBe('linked-img');
+  await page.waitForTimeout(800);
+
+  // target="_blank" same-version image links also open in the dark viewer instead of being blocked by sandbox.
+  await inside(page).locator('#linked-blank img').click();
+  await expect(label(page)).toHaveText('Blank target photo');
+  expect(await color(page, [0.45, 0.5])).toEqual([255, 0, 0, 255]);
+  await page.keyboard.press('Escape');
+  await expect(viewer(page)).toHaveCount(0);
+  await page.waitForTimeout(800);
+
+  // Text links to same-version images open in the dark viewer rather than rendering a raw image document in the frame.
+  await inside(page).locator('#linked-text').click();
+  await expect(label(page)).toHaveText('Open full size');
+  await expect(counter(page)).toHaveText('1 of 1');
+  expect(await color(page, [0.45, 0.5])).toEqual([255, 0, 0, 255]);
+  expect(page.frames().some((f) => f.url().includes('/index.html'))).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(viewer(page)).toHaveCount(0);
+  await expect.poll(() => page.frames().find((f) => f.url().includes('/index.html'))!.evaluate(() => document.activeElement?.id)).toBe('linked-text');
+  await page.waitForTimeout(800);
+
+  // External image links keep the external-link confirmation dialog.
+  await inside(page).locator('#linked-ext img').click();
+  await expect(page.getByRole('dialog', { name: 'Open another site?' })).toBeVisible();
 });
 
 test('a person who looks at many pictures is not asked to stop the page, also when pressing arrows fast', async ({ page, member }) => {
