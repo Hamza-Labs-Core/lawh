@@ -61,6 +61,7 @@ export const decisionJson = ({ row, options, answer, agreement, history }: Decis
 
 type Place = [updatedAt: number, id: string];
 const IN_PAGE = 'CROSS JOIN pages p ON p.id = d.page_id AND p.deleted_at IS NULL';
+const IN_REVIEW_PAGE = "CROSS JOIN pages p ON p.id = d.page_id AND p.deleted_at IS NULL AND p.status = 'in_review'";
 
 /** Oldest change first. A project of null means every project. */
 export function listStatement(env: AppEnv, project: string | null, status: string | null, after: Place, limit: number): D1PreparedStatement {
@@ -73,20 +74,20 @@ export function listStatement(env: AppEnv, project: string | null, status: strin
 const WAITS = `(EXISTS (SELECT 1 FROM projects n WHERE n.id = d.project_id AND n.answers_needed > 1)
   AND EXISTS (SELECT 1 FROM decision_answers a WHERE a.decision_id = d.id AND a.member_id = ? AND a.revision = d.revision))`;
 
-/** Open and stale ones for one person: those to answer, or those that wait for others. Oldest first. */
+/** Open and stale ones on pages in review for one person: those to answer, or those that wait for others. Oldest first. */
 export function inboxStatement(env: AppEnv, project: string | null, memberId: string, waiting: boolean, after: Place, limit: number): D1PreparedStatement {
   // The index is named, because the planner would otherwise sort.
   const [index, where] = project === null ? ['decisions_inbox', ''] : ['decisions_project_inbox', 'd.project_id = ? AND '];
-  return env.DB.prepare(`SELECT d.id, d.updated_at FROM decisions d INDEXED BY ${index} ${IN_PAGE}
+  return env.DB.prepare(`SELECT d.id, d.updated_at FROM decisions d INDEXED BY ${index} ${IN_REVIEW_PAGE}
     WHERE ${where}d.status IN ('open','stale') AND (d.updated_at, d.id) > (?, ?) AND ${waiting ? '' : 'NOT '}${WAITS} ORDER BY d.updated_at, d.id LIMIT ?`)
     .bind(...(project === null ? [] : [project]), ...after, memberId, limit);
 }
 
-/** Counts open and stale ones to answer, up to `limit`, across one or many projects in a single query. */
+/** Counts open and stale ones to answer on pages in review, up to `limit`, across one or many projects in a single query. */
 export function countInboxStatement(env: AppEnv, projects: string[] | null, memberId: string, limit: number): D1PreparedStatement {
   if (projects === null) return inboxStatement(env, null, memberId, false, [0, ''], limit);
   return env.DB.prepare(`SELECT d.id FROM json_each(?) j
-    CROSS JOIN decisions d INDEXED BY decisions_project_inbox ON d.project_id = j.value AND d.status IN ('open','stale') ${IN_PAGE}
+    CROSS JOIN decisions d INDEXED BY decisions_project_inbox ON d.project_id = j.value AND d.status IN ('open','stale') ${IN_REVIEW_PAGE}
     WHERE NOT ${WAITS} LIMIT ?`).bind(JSON.stringify(projects), memberId, limit);
 }
 

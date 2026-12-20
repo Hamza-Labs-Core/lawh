@@ -460,6 +460,30 @@ test('a list that fails can be tried again', async ({ page, member, ask }) => {
   await expect(card(page, 'Which?')).toBeVisible();
 });
 
+test('pages not in review do not count for the decisions tab or badge', async ({ page, member, ask }) => {
+  await wide(page);
+  const asked = await ask([{ question: 'Ship this draft?' }], { level: 4 });
+  await open(page, member, asked.path);
+  await expect(page.getByRole('link', { name: 'Decisions 1' })).toBeVisible();
+
+  // Moving the page to Draft clears the Decisions badge right away and hides it from To answer.
+  await page.getByRole('button', { name: 'Page: In review' }).click();
+  await page.getByRole('button', { name: 'Draft', exact: true }).click();
+  await page.getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByRole('link', { name: 'Decisions', exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Decisions', exact: true }).click();
+  await expect(page.locator('.empty')).toBeVisible();
+
+  // Putting the page back In review restores the badge and inbox item.
+  await page.goto(`${APP}${asked.path}`);
+  await page.getByRole('button', { name: 'Page: Draft' }).click();
+  await page.getByRole('button', { name: 'In review', exact: true }).click();
+  await page.getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByRole('link', { name: 'Decisions 1' })).toBeVisible();
+  await page.getByRole('link', { name: 'Decisions 1' }).click();
+  await expect(card(page, 'Ship this draft?')).toBeVisible();
+});
+
 const AR = [{ id: 'a', label: 'تخزين الكائنات', detail: 'في منطقة واحدة.', cost: 'نحو ٢ دولار شهريًا' }, { id: 'b', label: 'داخل قاعدة البيانات', cost: 'نحو ٣٠ دولارًا شهريًا' }, { id: 'c', label: 'إبقاء الملفات على الجهاز' }];
 for (const lang of ['en', 'ar'] as const) for (const mode of ['dark', 'light'] as const) for (const width of [390, 1280]) {
   test(`the decision screens fit and are accessible (${lang}, ${mode}, ${width})`, async ({ page, member, ask, browserName }) => {

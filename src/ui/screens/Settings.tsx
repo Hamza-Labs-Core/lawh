@@ -848,7 +848,7 @@ function Deleted() {
         {data.items.map((p) => (
           <li key={p.id} class="card">
             <div><strong><bdi lang={p.lang}>{p.title}</bdi></strong><p class="muted"><bdi>{p.project.name[lang]}</bdi>{lang === 'ar' ? '، ' : ', '}<Fill text="goneOn" date={day(lang, p.purgedAfter)} /></p></div>
-            <button class="plain" disabled={busy} onClick={() => act(async () => { const made = await call<{ project: string; slug: string }>('POST', `/deleted/${p.id}/restore`); set((now) => now && { ...now, items: now.items.filter((o) => o.id !== p.id) }); setBack({ ...made, title: p.title }); })}>{t('restore')}</button>
+            <button class="plain" disabled={busy} onClick={() => act(async () => { const made = await call<{ project: string; slug: string }>('POST', `/deleted/${p.id}/restore`); set((now) => now && { ...now, items: now.items.filter((o) => o.id !== p.id) }); setBack({ ...made, title: p.title }); dispatchEvent(new Event('lawh:decisions')); })}>{t('restore')}</button>
           </li>
         ))}
       </ul>

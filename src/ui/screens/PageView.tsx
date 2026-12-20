@@ -101,6 +101,7 @@ export function PageView({ project, slug, search, hash = '', me }: { project: st
     const { mode: currentMode, lang: currentLang } = theme.current;
     call<Reading>('GET', `${path}?${new URLSearchParams({ mode: currentMode, lang: currentLang, ...(asked && { v: asked }) })}`, undefined, stop.signal).then((next) => {
       if (stop.signal.aborted) return;
+      const prevStatus = typeof pageRef.current === 'object' && pageRef.current !== null ? pageRef.current.status : null;
       setPage((now) => {
         if (now === null || typeof now !== 'object') return next;
         // Same version: keep the current iframe/viewer URLs so the page never flickers or reloads.
@@ -110,8 +111,9 @@ export function PageView({ project, slug, search, hash = '', me }: { project: st
         setSlow(false);
         return next;
       });
+      if (prevStatus !== null && prevStatus !== next.status) dispatchEvent(new Event('lawh:decisions'));
     }, (error: unknown) => {
-      if (!stop.signal.aborted && error instanceof CallError && error.status === 404) setPage('gone');
+      if (!stop.signal.aborted && error instanceof CallError && error.status === 404) { setPage('gone'); dispatchEvent(new Event('lawh:decisions')); }
     });
     call<{ items: Decision[]; answerers: number | null }>('GET', `${path}/decisions`, undefined, stop.signal).then((next) => {
       if (stop.signal.aborted) return;
@@ -263,7 +265,7 @@ export function PageView({ project, slug, search, hash = '', me }: { project: st
           {panel}
         </Dialog>
       )}
-      {managing && <Manage path={path} status={page.status} returnTo={managing} onClose={closeManaging} onStatus={(status) => setPage((p) => (p !== null && typeof p === 'object' ? { ...p, status } : p))} />}
+      {managing && <Manage path={path} status={page.status} returnTo={managing} onClose={closeManaging} onStatus={(status) => { setPage((p) => (p !== null && typeof p === 'object' ? { ...p, status } : p)); dispatchEvent(new Event('lawh:decisions')); }} />}
       {versions && <Versions path={path} project={project} slug={slug} shown={page.version.n} current={page.currentVersion} returnTo={versions} onClose={closeVersions} />}
       {media !== null && <Viewer media={media} frameUrl={page.viewer} onMove={moveTo} onClose={closeMedia} onBlock={block} decision={relatedDecision(questions, media.anchors)} answerers={asks?.answerers ?? null} me={me} onDecisionChange={answeredOne} />}
       {link !== null && <LeaveDialog url={link} returnTo={frame.current} onClose={cancelLink} onOpened={openedLink} onBlock={block} />}
@@ -331,7 +333,7 @@ function Manage({ path, status, returnTo, onClose, onStatus }: { path: string; s
       </div>
       {problem && <Failure>{t(problem)}</Failure>}
       {asking
-        ? <button class="plain wide danger" disabled={busy} onClick={() => act(async () => { await call('DELETE', path); go('/', true); })}>{t('deletePageSure')}</button>
+        ? <button class="plain wide danger" disabled={busy} onClick={() => act(async () => { await call('DELETE', path); dispatchEvent(new Event('lawh:decisions')); go('/', true); })}>{t('deletePageSure')}</button>
         : <button class="plain wide" onClick={() => setAsking(true)}>{t('deletePage')}</button>}
       <button class="plain wide" onClick={onClose}>{t('close')}</button>
     </Dialog>
