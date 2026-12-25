@@ -377,14 +377,14 @@ for (const lang of ['en', 'ar'] as const) for (const mode of ['dark', 'light'] a
     try {
       const asked = await ask([{ question: ar ? 'أين تُخزَّن الصور؟' : 'Where should photos be stored?' }], { like: 'good', title, lang });
       await joinAsked(asked, rami);
-      await open(page, member, asked.path); await ready(page); await page.locator('.reader-bar button').nth(1).click(); await expect(page.locator('.write')).toBeVisible(); await check('comments-none');
+      await open(page, member, asked.path); await ready(page); await page.locator('.reader-bar').getByRole('button', { name: ar ? /^التعليقات/ : /^Comments/ }).click(); await expect(page.locator('.write')).toBeVisible(); await check('comments-none');
       const first = await write(asked, rami, ar ? 'كم يستغرق نسخ الصور لاحقًا؟' : 'How long would copying every photo take later?', { section: 's-first-section', title: ar ? 'القسم الأول' : 'First section', level: 3, at: Date.now() - 60_000 });
       await write(asked, null, ar ? 'نحو ٢٠ دقيقة لعشرة آلاف صورة.' : 'About 20 minutes for 10,000 photos.', { in: first });
       await write(asked, member, ar ? 'سؤال عن الصفحة كلها.' : 'A question about the whole page.', { level: 3 });
       await write(asked, member, ar ? 'عن قسم أزيل.' : 'About a section that is gone.', { section: 'gone', title: ar ? 'المخاطر' : 'Risks', level: 3 });
       const done = await write(asked, member, ar ? 'انتهى.' : 'Done.', { level: 3 });
       await db(`UPDATE comments SET resolved_at=${Date.now()} WHERE id='${done}'`);
-      await page.reload(); await ready(page); await page.locator('.reader-bar button').nth(1).click(); await expect(page.locator('.thread')).toHaveCount(4); await check('comments-page');
+      await page.reload(); await ready(page); await page.locator('.reader-bar').getByRole('button', { name: ar ? /^التعليقات/ : /^Comments/ }).click(); await expect(page.locator('.thread')).toHaveCount(4); await check('comments-page');
       await page.locator('summary').click(); await page.locator('.one .text').first().click(); await check('comments-delete');
       await page.goto(`${APP}/comments`); await expect(page.locator('.thread')).toHaveCount(3); await check('comments');
       await db(`DELETE FROM comments WHERE page_id='${asked.pageId}'`);

@@ -246,6 +246,10 @@ export function PageView({ project, slug, search, hash = '', me }: { project: st
           <p class="muted"><bdi>{page.project.name[lang]}</bdi>{lang === 'ar' ? '، ' : ', '}<Fill text="by" agent={page.version.publishedBy} date={day(lang, page.version.createdAt)} /></p>
         </div>
         {page.level >= 4 ? <button class="plain" aria-haspopup="dialog" aria-label={`${t('pageMenu')}: ${t(page.status)}`} onClick={(event) => setManaging(event.currentTarget)}><StatusMark status={page.status} /></button> : <StatusMark status={page.status} />}
+        {some && (
+          <button class="plain" aria-haspopup={wide ? undefined : 'dialog'} aria-expanded={wide ? beside && now === 'decisions' : undefined}
+            onClick={(event) => { if (beside && now === 'decisions') { setSheet(null); setTab('decisions'); } else openPanel('decisions', event.currentTarget); }}>{toMake > 0 ? <Fill text="decisionsN" n={digits(lang, toMake)} /> : t('decisions')}</button>
+        )}
         <button class="plain" disabled={threads === null} aria-haspopup={wide ? undefined : 'dialog'} aria-expanded={wide ? beside && now === 'comments' : undefined}
           onClick={(event) => { if (beside && now === 'comments') { setSheet(null); setTab('comments'); } else openPanel('comments', event.currentTarget); }}><Fill text="commentsN" n={count} /></button>
         <button class="plain" aria-haspopup="dialog" onClick={(event) => setVersions(event.currentTarget)}><Fill text="version" n={digits(lang, page.version.n)} /></button>

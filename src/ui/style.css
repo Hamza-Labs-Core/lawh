@@ -28,7 +28,7 @@ h2{font-size:18px;margin:0 0 8px}
 [hidden]{display:none!important}
 .logo{text-decoration:none;min-height:44px;min-width:44px;display:inline-flex;align-items:center}
 .as-button{display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
-.plain.as-button[aria-current]{background:var(--s2)}
+.plain.as-button[aria-current],.plain[aria-expanded=true]{background:var(--s2)}
 .text{border:0;background:none;padding:0 4px;min-width:44px;min-height:44px;text-decoration:underline}
 .search .options li{display:flex;flex-wrap:wrap;gap:0 10px;justify-content:space-between}
 .filters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px}

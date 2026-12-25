@@ -484,6 +484,49 @@ test('pages not in review do not count for the decisions tab or badge', async ({
   await expect(card(page, 'Ship this draft?')).toBeVisible();
 });
 
+test('the page bar has its own Decisions button to hide and reopen the decisions panel', async ({ page, member, ask }) => {
+  await wide(page);
+  const asked = await ask([{ question: 'Hideable ask?' }]);
+  await open(page, member, asked.path);
+  const decisionsBtn = page.locator('.reader-bar').getByRole('button', { name: 'Decisions 1' });
+  const commentsBtn = page.locator('.reader-bar').getByRole('button', { name: /^Comments/ });
+  const side = page.locator('.reader-side');
+
+  // Auto-opened beside the page on load, with aria-expanded="true".
+  await expect(side).toBeVisible();
+  await expect(decisionsBtn).toHaveAttribute('aria-expanded', 'true');
+  await expect(commentsBtn).toHaveAttribute('aria-expanded', 'false');
+
+  // One click on Decisions hides the panel.
+  await decisionsBtn.click();
+  await expect(side).toHaveCount(0);
+  await expect(decisionsBtn).toHaveAttribute('aria-expanded', 'false');
+
+  // One click reopens Decisions directly.
+  await decisionsBtn.click();
+  await expect(side).toBeVisible();
+  await expect(card(page, 'Hideable ask?')).toBeVisible();
+  await expect(decisionsBtn).toHaveAttribute('aria-expanded', 'true');
+
+  // Switching to Comments and back to Decisions via the top bar buttons.
+  await commentsBtn.click();
+  await expect(commentsBtn).toHaveAttribute('aria-expanded', 'true');
+  await expect(decisionsBtn).toHaveAttribute('aria-expanded', 'false');
+  await decisionsBtn.click();
+  await expect(decisionsBtn).toHaveAttribute('aria-expanded', 'true');
+  await expect(card(page, 'Hideable ask?')).toBeVisible();
+
+  // After answering the last question, the button label drops the count and still toggles the panel.
+  await card(page, 'Hideable ask?').getByText('Object storage').click();
+  await record(page, 'Hideable ask?').click();
+  const doneBtn = page.locator('.reader-bar').getByRole('button', { name: 'Decisions', exact: true });
+  await expect(doneBtn).toHaveAttribute('aria-expanded', 'true');
+  await doneBtn.click();
+  await expect(side).toHaveCount(0);
+  await doneBtn.click();
+  await expect(side).toBeVisible();
+});
+
 const AR = [{ id: 'a', label: 'تخزين الكائنات', detail: 'في منطقة واحدة.', cost: 'نحو ٢ دولار شهريًا' }, { id: 'b', label: 'داخل قاعدة البيانات', cost: 'نحو ٣٠ دولارًا شهريًا' }, { id: 'c', label: 'إبقاء الملفات على الجهاز' }];
 for (const lang of ['en', 'ar'] as const) for (const mode of ['dark', 'light'] as const) for (const width of [390, 1280]) {
   test(`the decision screens fit and are accessible (${lang}, ${mode}, ${width})`, async ({ page, member, ask, browserName }) => {
