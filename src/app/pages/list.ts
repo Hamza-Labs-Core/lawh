@@ -36,7 +36,14 @@ export function readCursor(url: URL, kinds: readonly ('number' | 'string')[]): (
   throw invalid('The cursor is not valid.');
 }
 
-function listIn(env: AppEnv, project: Project | null, status: string | null, tag: string | null, after: [number, string], limit: number): D1PreparedStatement {
+export const DECISION_FILTERS = ['yes', 'no'] as const;
+type DecisionFilter = (typeof DECISION_FILTERS)[number];
+
+const HAS_DECISIONS = "EXISTS (SELECT 1 FROM decisions d WHERE d.page_id = p.id AND (d.status <> 'withdrawn' OR d.answer_seq > 0))";
+const decisionsClause = (decisions: DecisionFilter | null): string =>
+  decisions === 'yes' ? ` AND ${HAS_DECISIONS}` : decisions === 'no' ? ` AND NOT ${HAS_DECISIONS}` : '';
+
+function listIn(env: AppEnv, project: Project | null, status: string | null, tag: string | null, decisions: DecisionFilter | null, after: [number, string], limit: number): D1PreparedStatement {
   const where: string[] = [], values: unknown[] = [];
   const add = (sql: string, ...v: unknown[]) => { where.push(sql); values.push(...v); };
   let from: string, order: string;
@@ -52,17 +59,20 @@ function listIn(env: AppEnv, project: Project | null, status: string | null, tag
     add('(t.sort_at, t.page_id) < (?, ?)', ...after);
     if (status) add('p.status = ?', status);
   }
-  return env.DB.prepare(`SELECT p.* FROM ${from} WHERE ${where.join(' AND ')} AND p.deleted_at IS NULL ORDER BY ${order} LIMIT ?`).bind(...values, limit);
+  return env.DB.prepare(`SELECT p.* FROM ${from} WHERE ${where.join(' AND ')} AND p.deleted_at IS NULL${decisionsClause(decisions)} ORDER BY ${order} LIMIT ?`).bind(...values, limit);
 }
 
 export const STATUSES = ['draft', 'in_review', 'decided', 'archived'] as const;
 
 export interface PageList { items: { page: PageRow; project: Project; tags: string[] }[]; next: string | null }
 
-/** Pages by project, status, tag and text (`q`), newest first. `projects` null means every project. */
+/** Pages by project, status, tag, decisions and text (`q`), newest first. `projects` null means every project. */
 export async function listPageRows(env: AppEnv, url: URL, projects: Project[] | null): Promise<PageList> {
   const query = url.searchParams, limit = pageLimit(url), status = query.get('status');
   if (status !== null) oneOf(status, 'status', STATUSES);
+  const decisions = query.get('decisions');
+  if (decisions !== null) oneOf(decisions, 'decisions', DECISION_FILTERS);
+  const hasDecisions = decisions as DecisionFilter | null;
   const tag = query.get('tag')?.trim().normalize('NFC') ?? null;
   if (tag && [...tag].length > 100) throw invalid('tag must be text of at most 100 characters.');
   const q = query.get('q');
@@ -71,13 +81,13 @@ export async function listPageRows(env: AppEnv, url: URL, projects: Project[] | 
     const before = readCursor(url, ['number'])?.[0] ?? null;
     const match = matchOf(q, { projects: projects && projects.map((p) => p.id), status, tag });
     const found = match === null ? [] : (await env.DB.prepare(`SELECT p.*, f.rowid fts_rowid FROM pages_fts f CROSS JOIN pages_fts_map m ON m.rowid = f.rowid CROSS JOIN pages p ON p.id = m.page_id AND p.deleted_at IS NULL
-      WHERE pages_fts MATCH ?${before !== null ? ' AND f.rowid < ?' : ''} ORDER BY f.rowid DESC LIMIT ?`)
+      WHERE pages_fts MATCH ?${before !== null ? ' AND f.rowid < ?' : ''}${decisionsClause(hasDecisions)} ORDER BY f.rowid DESC LIMIT ?`)
       .bind(match, ...(before !== null ? [before] : []), limit + 1).all<PageRow & { fts_rowid: number }>()).results;
     const more = found.length > limit, rows = found.slice(0, limit), last = rows.at(-1);
     return list(env, rows, projects, more && last ? encodeCursor([last.fts_rowid]) : null);
   }
   const after = (readCursor(url, ['number', 'string']) ?? [Number.MAX_SAFE_INTEGER, '']) as [number, string];
-  const queries = (projects ?? [null]).map((project) => listIn(env, project, status, tag, after, limit + 1));
+  const queries = (projects ?? [null]).map((project) => listIn(env, project, status, tag, hasDecisions, after, limit + 1));
   let rows = queries.length === 0 ? [] : (await env.DB.batch<PageRow>(queries)).flatMap((r) => r.results);
   if (queries.length > 1) rows.sort((a, b) => b.updated_at - a.updated_at || (a.id < b.id ? 1 : -1));
   const more = rows.length > limit;
