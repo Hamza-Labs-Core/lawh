@@ -59,6 +59,7 @@ paths:
         - { name: project, in: query, schema: { type: string } }
         - { name: status, in: query, schema: { $ref: '#/components/schemas/PageStatus' } }
         - { name: tag, in: query, schema: { type: string } }
+        - { name: decisions, in: query, description: 'Filter by whether the page has decisions', schema: { type: string, enum: [yes, no] } }
         - { name: q, in: query, description: 'Full-text prefix search, at most 100 matches', schema: { type: string, maxLength: 100 } }
         - { $ref: '#/components/parameters/Cursor' }
         - { $ref: '#/components/parameters/Limit' }

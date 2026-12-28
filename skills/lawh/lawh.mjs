@@ -556,7 +556,7 @@ Commands:
   delete <project> <slug> [--json]
   restore <project> <slug> [--json]
   archive <project> <slug> [--json]
-  pages [--project <slug>] [--status <status>] [--tag <tag>] [--q <query>] [--limit <n>] [--cursor <c>] [--json]
+  pages [--project <slug>] [--status <status>] [--tag <tag>] [--decisions yes|no] [--q <query>] [--limit <n>] [--cursor <c>] [--json]
   read <project> <slug> [--version <n>] [--file <path>] [--json]
   decisions [--project <slug>] [--page <pageId>] [--status <status>] [--id <decId>] [--json]
   comments [--project <slug> | --page <pageId>] [--json]
@@ -601,7 +601,7 @@ Commands:
 
   if (cmd === 'pages') {
     const q = new URLSearchParams();
-    for (const k of ['project', 'status', 'tag', 'q', 'limit', 'cursor']) if (typeof flags[k] === 'string') q.set(k, flags[k]);
+    for (const k of ['project', 'status', 'tag', 'decisions', 'q', 'limit', 'cursor']) if (typeof flags[k] === 'string') q.set(k, flags[k]);
     const qs = q.toString();
     const data = await apiRequest(cred, 'GET', `/v1/pages${qs ? `?${qs}` : ''}`);
     printOut(data, asJson, data.items.map((p) => `${plain(p.project)}/${plain(p.slug)}\t[${plain(p.status)}]\t${plain(p.title)}`).join('\n') || 'No pages.');

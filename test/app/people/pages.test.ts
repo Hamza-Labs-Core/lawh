@@ -112,7 +112,23 @@ describe('lists', () => {
 
   it('refuses bad filters', async () => {
     const { cookie } = await enter('o');
-    for (const query of ['?status=gone', '?limit=0', '?cursor=x']) expect(await code(await api('GET', `/pages${query}`, { cookie })), query).toEqual([422, 'invalid']);
+    for (const query of ['?status=gone', '?decisions=maybe', '?limit=0', '?cursor=x']) expect(await code(await api('GET', `/pages${query}`, { cookie })), query).toEqual([422, 'invalid']);
+  });
+
+  it('filters pages by whether they have decisions, including with tags, status, and search', async () => {
+    const { cookie } = await enter('o');
+    // a has an open decision; b has only an unanswered withdrawn decision (does not count); c has an answered withdrawn decision (counts).
+    await sql(
+      "INSERT INTO decisions(id,page_id,project_id,key,position,status,answer_seq,created_at,updated_at) VALUES('dec_a','a','p1','k1',0,'open',0,1,1),('dec_b','b','p2','k2',0,'withdrawn',0,1,1),('dec_c','c','p3','k3',0,'withdrawn',1,1,1)",
+      "INSERT INTO pages_fts_map(page_id) VALUES('a'),('b'),('c')",
+      "INSERT INTO pages_fts(rowid,scope,title,summary,tags,body) SELECT rowid,'p' || lower(hex(p.project_id)) || ' s' || lower(hex(p.status)),'shared','shared','','shared' FROM pages_fts_map m JOIN pages p ON p.id=m.page_id",
+    );
+    expect(await slugs(cookie, '?decisions=yes')).toBe('a,c');
+    expect(await slugs(cookie, '?decisions=no')).toBe('b');
+    expect(await slugs(cookie, '?tag=alpha&decisions=yes')).toBe('a');
+    expect(await slugs(cookie, '?tag=alpha&decisions=no')).toBe('b');
+    expect(await slugs(cookie, '?q=shared&decisions=yes')).toBe('a,c');
+    expect(await slugs(cookie, '?q=shared&decisions=no')).toBe('b');
   });
 
   it.each([['', 'alpha,beta,gamma,عربي'], ['?q=al', 'alpha'], ['?q=%D8%B9', 'عربي'], ['?q=zz', ''], ['?project=two', 'alpha,عربي'], ['?project=one&q=b', 'beta']])('lists the tags in use: %s', async (query, expected) => {
@@ -228,7 +244,7 @@ it('people’s queries never scan a table, and never sort without an index', asy
     return typeof value === 'function' ? value.bind(target) : value;
   } });
   for (const cookie of [(await enter('o')).cookie, await member(['t1', 4], ['t2', 1])]) {
-    for (const path of ['/me', '/projects', '/sessions', '/passkeys', '/pages', '/pages?project=one', '/pages?tag=alpha', '/pages?status=draft', '/pages?project=one&tag=alpha&status=draft', '/pages?q=a', '/pages?q=a&project=one&tag=alpha&status=draft', '/comments', '/projects/one/pages/a/comments', `/comments/cmt_${'0'.repeat(26)}/replies`, '/decisions', '/decisions?show=waiting', '/decisions?show=answered', '/decisions/count', '/projects/one/pages/a/decisions', `/decisions/${d1}`, '/tags', '/tags?q=a&project=one',
+    for (const path of ['/me', '/projects', '/sessions', '/passkeys', '/pages', '/pages?project=one', '/pages?tag=alpha', '/pages?status=draft', '/pages?decisions=yes', '/pages?decisions=no', '/pages?project=one&tag=alpha&status=draft&decisions=yes', '/pages?q=a', '/pages?q=a&project=one&tag=alpha&status=draft&decisions=yes', '/comments', '/projects/one/pages/a/comments', `/comments/cmt_${'0'.repeat(26)}/replies`, '/decisions', '/decisions?show=waiting', '/decisions?show=answered', '/decisions/count', '/projects/one/pages/a/decisions', `/decisions/${d1}`, '/tags', '/tags?q=a&project=one',
       '/projects/one/pages/a', '/projects/one/pages/a?v=1', '/projects/one/pages/a/versions']) expect((await api('GET', path, { cookie }, { DB })).status, path).toBe(path.includes('000') ? 404 : 200);
   }
   expect(seen.size).toBeGreaterThan(18);

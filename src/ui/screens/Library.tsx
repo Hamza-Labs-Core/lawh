@@ -6,7 +6,7 @@ import { useLiveProjects } from '../live';
 
 const DEFAULT_STATUS: Status = 'in_review';
 const STATUSES: Status[] = ['in_review', 'draft', 'decided', 'archived'];
-const KEYS = ['q', 'project', 'status', 'tag'] as const;
+const KEYS = ['q', 'project', 'status', 'decisions', 'tag'] as const;
 type Filters = Record<(typeof KEYS)[number], string>;
 
 const readFilters = (search: string): Filters => {
@@ -16,6 +16,7 @@ const readFilters = (search: string): Filters => {
     q: query.get('q') ?? '',
     project: query.get('project') ?? '',
     status: status === null || status === '' ? DEFAULT_STATUS : status,
+    decisions: query.get('decisions') ?? '',
     tag: query.get('tag') ?? '',
   };
 };
@@ -97,9 +98,9 @@ export function Library({ search, me }: { search: string; me: Me }) {
     } catch (error) { if (!signal.aborted) setProblem(problemOf(error)); }
     if (!signal.aborted) { loadingNow.current = false; setLoadingMore(false); }
   };
-  const hasSearchOrTag = Boolean(filters.q || filters.tag);
-  const inReviewEmpty = !hasSearchOrTag && filters.status === DEFAULT_STATUS;
-  const allPagesEmpty = !hasSearchOrTag && !filters.project && filters.status === 'all';
+  const hasExtraFilter = Boolean(filters.q || filters.tag || filters.decisions);
+  const inReviewEmpty = !hasExtraFilter && filters.status === DEFAULT_STATUS;
+  const allPagesEmpty = !hasExtraFilter && !filters.project && filters.status === 'all';
   return (
     <>
       <Heading>{t('pages')}</Heading>
@@ -108,6 +109,7 @@ export function Library({ search, me }: { search: string; me: Me }) {
           <SearchBox filters={filters} onSearch={(q) => set({ q })} />
           <Choice label={t('project')} value={filters.project} onChange={(project) => set({ project })} options={[['', t('allProjects')], ...projects.map((p): [string, string] => [p.slug, p.name[lang]])]} />
           <Choice label={t('status')} value={filters.status} onChange={(status) => set({ status })} options={[['in_review', t('in_review')], ['all', t('anyStatus')], ...STATUSES.filter((s) => s !== 'in_review').map((s): [string, string] => [s, t(s)])]} />
+          <Choice label={t('decisions')} value={filters.decisions} onChange={(decisions) => set({ decisions })} options={[['', t('anyDecisions')], ['yes', t('hasDecisions')], ['no', t('noDecisions')]]} />
           <TagFilter project={filters.project} value={filters.tag} onChange={(tag) => set({ tag })} />
         </div>
       )}
@@ -176,7 +178,7 @@ function Choice({ label, value, options, onChange }: { label: string; value: str
 /** Pages that match, live while typing. One is opened, or Enter shows all in the list. */
 function SearchBox({ filters, onSearch }: { filters: Filters; onSearch: (q: string) => void }) {
   const t = useText(), { lang } = useSettings(), id = useId(), [text, setText] = useState(filters.q), [found, setFound] = useState<{ key: string; items: PageItem[] } | null>(null), [open, setOpen] = useState(false), [at, setAt] = useState(-1);
-  const box = useRef<HTMLFormElement>(null), { project, status, tag } = filters, now = text.trim(), key = apiQueryOf({ q: now, project, status, tag });
+  const box = useRef<HTMLFormElement>(null), { project, status, decisions, tag } = filters, now = text.trim(), key = apiQueryOf({ q: now, project, status, decisions, tag });
   const items = found?.key === key ? found.items : null;
   // Back and "Clear filters" change the address, and the field follows it.
   useEffect(() => { setText(filters.q); setFound(null); setAt(-1); }, [filters.q]);

@@ -244,6 +244,38 @@ test('a filter that is not available can be cleared', async ({ page, member }) =
   await expect(page.locator('.grid li')).toHaveCount(1);
   await page.goto(`${APP}/?status=bogus`);
   await expect(page.getByText('A filter in this address isn’t available.')).toBeVisible();
+  await page.goto(`${APP}/?decisions=bogus`);
+  await expect(page.getByText('A filter in this address isn’t available.')).toBeVisible();
+});
+
+test('filters pages by whether they have decisions, keeping the filter in the URL', async ({ page, member, ask }) => {
+  await join(member);
+  const asked = await ask([{ question: 'Ship this?' }], { title: 'Page with a decision' });
+  await enter(page.context(), member);
+  await page.goto(APP);
+  await expect(page.locator('.grid li')).toHaveCount(2);
+  await expect(page.getByLabel('Decisions')).toHaveValue('');
+
+  await page.getByLabel('Decisions').selectOption('Has decisions');
+  await expect(page).toHaveURL(`${APP}/?decisions=yes`);
+  await expect(page.locator('.grid li')).toHaveCount(1);
+  await expect(page.getByRole('link', { name: /Page with a decision/ })).toBeVisible();
+
+  await page.getByLabel('Decisions').selectOption('No decisions');
+  await expect(page).toHaveURL(`${APP}/?decisions=no`);
+  await expect(page.locator('.grid li')).toHaveCount(1);
+  await expect(page.getByRole('link', { name: /Photo storage options/ })).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByLabel('Decisions')).toHaveValue('no');
+  await expect(page.getByRole('link', { name: /Photo storage options/ })).toBeVisible();
+
+  // Filtering to a project with only decision pages + "No decisions" shows the no-matches empty state with Clear filters.
+  await page.getByLabel('Project').selectOption(asked.slug);
+  await expect(page.getByText('No pages match these filters.')).toBeVisible();
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(page).toHaveURL(`${APP}/`);
+  await expect(page.locator('.grid li')).toHaveCount(2);
 });
 
 test('"Show more" of an old list does not touch the new one, and a failure goes away when it works', async ({ page, member }) => {

@@ -59,7 +59,7 @@ Pass `--json` to any command for machine-readable JSON output.
 - `node lawh.mjs delete <project> <slug>` — soft-delete a page (removes it from Pages, Decisions, Comments, and search immediately; recoverable for 30 days via `restore` or **Settings → Deleted pages**).
 - `node lawh.mjs restore <project> <slug>` — undo a soft-delete within 30 days and bring the page back with its versions, decisions, and comments.
 - `node lawh.mjs archive <project> <slug>` — mark a page `archived` while preserving its URL and decision history.
-- `node lawh.mjs pages [--project <slug>] [--status <status>] [--tag <tag>] [--q <query>]` — list or search pages.
+- `node lawh.mjs pages [--project <slug>] [--status <status>] [--tag <tag>] [--decisions yes|no] [--q <query>]` — list or search pages.
 - `node lawh.mjs read <project> <slug> [--version <n>] [--file <path>]` — read page metadata, a specific version, or a published file.
 - `node lawh.mjs decisions [--project <slug>] [--page <pageId>] [--status open|answered|stale|withdrawn] [--id <decisionId>]` — read decisions and answer history.
 - `node lawh.mjs comments --project <slug>` or `comments --page <pageId>` — list open threads or all comments on a page.
