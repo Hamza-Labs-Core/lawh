@@ -42,6 +42,9 @@ export type Status = 'draft' | 'in_review' | 'decided' | 'archived';
 export interface PageItem { id: string; project: ProjectName; slug: string; title: string; summary: string; lang: 'en' | 'ar'; tags: string[]; status: Status; currentVersion: number; updatedAt: number }
 export interface Version { n: number; note: string; publishedBy: string; createdAt: number }
 export interface Reading extends PageItem { level: number; version: Version; frame: string; viewer: string }
+export interface PageShare { id: string; createdAt: number; expiresAt: number | null; createdBy: { id: string; name: string | null } }
+export interface CreatedShare { id: string; url: string; createdAt: number; expiresAt: number | null }
+export interface SharedReading { title: string; lang: 'en' | 'ar'; version: number; frame: string; viewer: string }
 export interface Listed<T> { items: T[]; next: string | null }
 
 export interface Answer { seq: number; revision: number; question: string; optionId: string | null; optionLabel: string | null; notes: string; answeredAt: number; answeredBy: { id: string; name: string | null }; needed: number; decides: boolean }

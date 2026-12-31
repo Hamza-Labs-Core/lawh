@@ -12,11 +12,19 @@ import { Decisions } from './screens/Decisions';
 import { Library } from './screens/Library';
 import { LinkPage } from './screens/LinkPage';
 import { PageView } from './screens/PageView';
+import { SharePage } from './screens/SharePage';
 import { SignIn } from './screens/SignIn';
 
 // Taken out of the address at once, so it stays out of the history and of anything that copies the address.
 let linkToken = location.pathname === '/link' ? location.hash.slice(1) : '';
 if (linkToken) history.replaceState(null, '', '/link');
+const takeShareHash = (): string => {
+  if (location.pathname !== '/share' || location.hash.length <= 1) return '';
+  const next = location.hash.slice(1);
+  history.replaceState(null, '', '/share');
+  return next;
+};
+const initialShareToken = takeShareHash();
 
 /** Where to go. On a phone it is at the bottom, in reach of a thumb. */
 function Nav({ path, search }: { path: string; search: string }) {
@@ -119,13 +127,18 @@ function Nav({ path, search }: { path: string; search: string }) {
 
 function App() {
   const t = useText(), [place, setPlace] = useState({ path: location.pathname, search: location.search, hash: location.hash }), [me, setMe] = useState<Me | 'nobody' | 'failed' | null>(null);
+  const [share, setShare] = useState({ token: initialShareToken, seq: 0 });
   const load = async () => {
     try { setMe(await call<Me>('GET', '/me')); }
     catch (error) { setMe(error instanceof CallError && (error.status === 401 || error.status === 404) ? 'nobody' : 'failed'); }
   };
   useEffect(() => {
-    void load();
-    const onMove = () => setPlace({ path: location.pathname, search: location.search, hash: location.hash });
+    if (location.pathname !== '/share') void load();
+    const onMove = () => {
+      const nextShare = takeShareHash();
+      if (nextShare) setShare((s) => ({ token: nextShare, seq: s.seq + 1 }));
+      setPlace({ path: location.pathname, search: location.search, hash: location.hash });
+    };
     const onOut = () => {
       setMe('nobody');
       void (async () => {
@@ -150,7 +163,8 @@ function App() {
   const arrive = (after = '/') => { linkToken = ''; go(after, true); setMe(null); void load(); };
   const { path, search } = place, reading = /^\/p\/([a-z0-9-]+)\/([a-z0-9-]+)$/.exec(path);
   let screen;
-  if (path === '/link') screen = <LinkPage token={linkToken} onDone={(recovery) => arrive(recovery ? '/settings/agents?reset=1' : '/')} />;
+  if (path === '/share') screen = <SharePage key={share.seq} token={share.token} />;
+  else if (path === '/link') screen = <LinkPage token={linkToken} onDone={(recovery) => arrive(recovery ? '/settings/agents?reset=1' : '/')} />;
   else if (me === null) screen = <section class="card narrow"><p class="muted">{t('loading')}</p></section>;
   else if (me === 'failed') screen = <section class="card narrow"><Failure>{t('offline')}</Failure><button class="plain wide" onClick={() => { setMe(null); void load(); }}>{t('retry')}</button></section>;
   else if (me === 'nobody') screen = path === '/device' ? <AskDevice onDone={arrive} /> : <SignIn onDone={() => { if (path === '/sign-in') arrive('/'); else { setMe(null); void load(); } }} />;
@@ -165,7 +179,7 @@ function App() {
     if (path === '/sign-in') go('/', true);
     screen = <Library search={search} me={me} />;
   }
-  return <><TopBar>{typeof me === 'object' && me !== null && me.instance && <Nav path={path} search={search} />}</TopBar>{/* A new screen starts over; the link page doesn't depend on who is signed in. */}<main key={path === '/link' ? path : path.startsWith('/settings') && typeof me === 'object' && me ? `/settings ${me.id}` : `${path} ${typeof me === 'object' && me ? me.id : me}`}>{screen}</main></>;
+  return <><TopBar guest={path === '/share'}>{path !== '/share' && typeof me === 'object' && me !== null && me.instance && <Nav path={path} search={search} />}</TopBar>{/* A new screen starts over; the link page doesn't depend on who is signed in. */}<main key={path === '/link' || path === '/share' ? path : path.startsWith('/settings') && typeof me === 'object' && me ? `/settings ${me.id}` : `${path} ${typeof me === 'object' && me ? me.id : me}`}>{screen}</main></>;
 }
 
 render(<SettingsProvider><App /></SettingsProvider>, document.getElementById('app')!);

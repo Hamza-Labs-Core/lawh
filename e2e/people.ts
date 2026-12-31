@@ -87,7 +87,7 @@ async function removeAsked({ project, pageId }: Asked): Promise<void> {
   // Answers go only with a page deleted long ago.
   const own = `(SELECT id FROM decisions WHERE page_id='${pageId}')`;
   await db(`DELETE FROM pages_fts WHERE rowid IN (SELECT rowid FROM pages_fts_map WHERE page_id='${pageId}')`, `DELETE FROM pages_fts_map WHERE page_id='${pageId}'`, `DELETE FROM comments WHERE page_id='${pageId}'`, `UPDATE pages SET deleted_at=1 WHERE id='${pageId}'`, `DELETE FROM decision_answers WHERE decision_id IN ${own}`, `DELETE FROM decision_revisions WHERE decision_id IN ${own}`, `DELETE FROM decisions WHERE page_id='${pageId}'`,
-    `DELETE FROM version_files WHERE version_id IN (SELECT id FROM page_versions WHERE page_id='${pageId}')`, `DELETE FROM page_versions WHERE page_id='${pageId}'`, `DELETE FROM pages WHERE id='${pageId}'`,
+    `DELETE FROM version_files WHERE version_id IN (SELECT id FROM page_versions WHERE page_id='${pageId}')`, `DELETE FROM page_versions WHERE page_id='${pageId}'`, `DELETE FROM page_shares WHERE page_id='${pageId}'`, `DELETE FROM pages WHERE id='${pageId}'`,
     `DELETE FROM events WHERE project_id='${project}'`, `DELETE FROM teams WHERE id IN (SELECT team_id FROM team_projects WHERE project_id='${project}')`, `DELETE FROM projects WHERE id='${project}'`);
 }
 

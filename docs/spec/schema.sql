@@ -619,3 +619,16 @@ WHEN OLD.answered_at IS NOT NULL OR OLD.expires_at <= unixepoch() * 1000
   OR NOT EXISTS (SELECT 1 FROM sessions s JOIN members m ON m.id = s.member_id
       WHERE s.token_sha256 = NEW.approver_session AND s.member_id = NEW.member_id AND m.role = 'owner' AND m.removed_at IS NULL AND s.expires_at > unixepoch() * 1000)
 BEGIN SELECT RAISE(ABORT, 'project request not allowed'); END;
+
+-- Guest view links for a single page. Only the token's SHA-256 is stored.
+CREATE TABLE page_shares (
+  id TEXT PRIMARY KEY,
+  page_id TEXT NOT NULL REFERENCES pages(id),
+  token_sha256 TEXT NOT NULL UNIQUE,
+  created_by TEXT NOT NULL REFERENCES members(id),
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER,
+  revoked_at INTEGER
+);
+CREATE INDEX page_shares_page ON page_shares(page_id, created_at DESC, id DESC) WHERE revoked_at IS NULL;
+CREATE INDEX page_shares_expiry ON page_shares(expires_at) WHERE expires_at IS NOT NULL;

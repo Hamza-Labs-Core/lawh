@@ -297,12 +297,12 @@ describe('sessions', () => {
 
   it('is rate limited before sign-in', async () => {
     const full = { limit: async () => ({ success: false }) };
-    for (const path of ['/sign-in/options', '/sign-in', '/link/options', '/link', '/device', '/device/claim']) expect(await code(await api('POST', path, {}, { SIGNIN_LIMIT: full })), path).toEqual([429, 'rate_limited']);
+    for (const path of ['/sign-in/options', '/sign-in', '/link/options', '/link', '/share', '/device', '/device/claim']) expect(await code(await api('POST', path, {}, { SIGNIN_LIMIT: full })), path).toEqual([429, 'rate_limited']);
   });
 
   it('needs a session on every route that is not for anyone', async () => {
     const { peopleRoutes } = await import('../../../src/app/people/router');
-    const open = ['/sign-in/options', '/sign-in', '/link/options', '/link', '/device', '/device/claim'];
+    const open = ['/sign-in/options', '/sign-in', '/link/options', '/link', '/share', '/device', '/device/claim'];
     expect(peopleRoutes.filter((r) => r.who === 'anyone').map((r) => open.find((path) => r.path.test(`/app-api${path}`)))).toEqual(open);
     for (const [method, path] of [['GET', '/me'], ['DELETE', '/sessions/current'], ['PUT', '/switches/instance'], ['GET', '/sessions'], ['GET', '/live'], ['GET', '/passkeys'], ['POST', '/passkeys/options'], ['POST', '/passkeys'],
       ['DELETE', `/passkeys/${'a'.repeat(20)}`], ['POST', '/device/look'], ['POST', '/device/approve'], ['GET', '/nope']] as const) expect(await code(await api(method, path)), path).toEqual(NOT);

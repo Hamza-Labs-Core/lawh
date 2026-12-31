@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { call, CallError, type Decision, type Listed, type Me, problemOf, type Reading, type Status, type Thread, type Version } from '../api';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { call, CallError, type CreatedShare, type Decision, type Listed, type Me, type PageShare, problemOf, type Reading, type Status, type Thread, type Version } from '../api';
 import { Failure, Fill, go, Heading, Link, useBusy, useSettings, useText, wasInside } from '../app';
 import { discard, type Media, readBridgeMessage, type Section } from '../bridgeHost';
 import { day, digits, translate } from '../i18n';
@@ -20,7 +20,7 @@ export function PageView({ project, slug, search, hash = '', me }: { project: st
   const t = useText(), { lang, mode } = useSettings(), asked = new URLSearchParams(search).get('v'), path = `/projects/${project}/pages/${slug}`;
   const [page, setPage] = useState<Reading | 'gone' | 'offline' | 'wait' | 'failed' | null>(null), [tries, setTries] = useState(0), [slow, setSlow] = useState(false), [versions, setVersions] = useState<HTMLElement | null>(null), [link, setLink] = useState<string | null>(null), [media, setMedia] = useState<Media | null>(null);
   const [asks, setAsks] = useState<{ items: Decision[]; answerers: number | null } | null>(null), [asksProblem, setAsksProblem] = useState<'offline' | 'wait' | 'failed' | null>(null), [asksTries, setAsksTries] = useState(0), [sheet, setSheet] = useState<HTMLElement | null>(null), wide = useWide();
-  const [threads, setThreads] = useState<Threads | null>(null), [outline, setOutline] = useState<Section[] | null>(null), outlined = useRef(0), [tab, setTab] = useState<'decisions' | 'comments' | null>(null), [managing, setManaging] = useState<HTMLElement | null>(null);
+  const [threads, setThreads] = useState<Threads | null>(null), [outline, setOutline] = useState<Section[] | null>(null), outlined = useRef(0), [tab, setTab] = useState<'decisions' | 'comments' | null>(null), [managing, setManaging] = useState<HTMLElement | null>(null), [sharing, setSharing] = useState<HTMLElement | null>(null);
   const frame = useRef<HTMLIFrameElement>(null), ready = useRef(false), pendingTarget = useRef<string | null>(decodeHash(hash)), theme = useRef({ mode, lang });
   theme.current = { mode, lang };
   const pageRef = useRef(page), asksRef = useRef(asks), loadedMoreThreads = useRef(false), liveStop = useRef<AbortController | null>(null);
@@ -33,7 +33,7 @@ export function PageView({ project, slug, search, hash = '', me }: { project: st
   const opening = useRef({ ...CALM }), dialogOpen = useRef(false), [blocked, setBlocked] = useState(false), [pushy, setPushy] = useState(false);
   const blockedNow = useRef(false), shown = useRef<number | null>(null), pressed = useRef(0), refocus = useRef(0);
   blockedNow.current = blocked;
-  const open = link !== null || versions !== null || media !== null || managing !== null || (sheet !== null && !wide);
+  const open = link !== null || versions !== null || media !== null || managing !== null || sharing !== null || (sheet !== null && !wide);
   dialogOpen.current = open;
   shown.current = media?.index ?? null;
   // A picture that is replaced before the viewer took it over is freed here.
@@ -70,6 +70,7 @@ export function PageView({ project, slug, search, hash = '', me }: { project: st
   const openedLink = () => { opening.current = { ...CALM }; setLink(null); };
   const closeSheet = () => { closed(); setSheet(null); };
   const closeManaging = () => { closed(); setManaging(null); };
+  const closeSharing = () => { closed(); setSharing(null); };
   const closeVersions = () => { closed(); setVersions(null); };
   const block = pushy ? () => { setBlocked(true); setPushy(false); clearTimeout(refocus.current); showMedia(null); setLink(null); wanted.current = null; } : null;
   // The frame's origin is opaque, so there is no name to send to; nothing in the message is secret.
@@ -77,7 +78,7 @@ export function PageView({ project, slug, search, hash = '', me }: { project: st
 
   useEffect(() => {
     const stop = new AbortController();
-    setPage(null); setSlow(false); setVersions(null); setManaging(null); setLink(null); showMedia(null); wanted.current = null; clearTimeout(refocus.current); clearTimeout(outlined.current); outlined.current = 0; setOutline(null); ready.current = false; pendingTarget.current = decodeHash(hash); opening.current = { ...CALM }; setBlocked(false); setPushy(false);
+    setPage(null); setSlow(false); setVersions(null); setManaging(null); setSharing(null); setLink(null); showMedia(null); wanted.current = null; clearTimeout(refocus.current); clearTimeout(outlined.current); outlined.current = 0; setOutline(null); ready.current = false; pendingTarget.current = decodeHash(hash); opening.current = { ...CALM }; setBlocked(false); setPushy(false);
     // The theme and language are in the address only for the first paint; changes are sent to the page.
     call<Reading>('GET', `${path}?${new URLSearchParams({ mode, lang, ...(asked && { v: asked }) })}`, undefined, stop.signal)
       .then(setPage, (error: unknown) => { if (!stop.signal.aborted) setPage(error instanceof CallError && error.status === 404 ? 'gone' : problemOf(error)); });
@@ -252,6 +253,7 @@ export function PageView({ project, slug, search, hash = '', me }: { project: st
         )}
         <button class="plain" disabled={threads === null} aria-haspopup={wide ? undefined : 'dialog'} aria-expanded={wide ? beside && now === 'comments' : undefined}
           onClick={(event) => { if (beside && now === 'comments') { setSheet(null); setTab('comments'); } else openPanel('comments', event.currentTarget); }}><Fill text="commentsN" n={count} /></button>
+        {page.level >= 4 && <button class="plain" aria-haspopup="dialog" onClick={(event) => setSharing(event.currentTarget)}>{t('share')}</button>}
         <button class="plain" aria-haspopup="dialog" onClick={(event) => setVersions(event.currentTarget)}><Fill text="version" n={digits(lang, page.version.n)} /></button>
       </div>
       {old && <p class="notice" role="status"><Fill text="oldVersion" n={digits(lang, page.version.n)} current={digits(lang, page.currentVersion)} /> <Link to={`/p/${project}/${slug}`}>{t('toCurrent')}</Link></p>}
@@ -270,6 +272,7 @@ export function PageView({ project, slug, search, hash = '', me }: { project: st
         </Dialog>
       )}
       {managing && <Manage path={path} status={page.status} returnTo={managing} onClose={closeManaging} onStatus={(status) => { setPage((p) => (p !== null && typeof p === 'object' ? { ...p, status } : p)); dispatchEvent(new Event('lawh:decisions')); }} />}
+      {sharing && <ShareDialog path={path} returnTo={sharing} onClose={closeSharing} />}
       {versions && <Versions path={path} project={project} slug={slug} shown={page.version.n} current={page.currentVersion} returnTo={versions} onClose={closeVersions} />}
       {media !== null && <Viewer media={media} frameUrl={page.viewer} onMove={moveTo} onClose={closeMedia} onBlock={block} decision={relatedDecision(questions, media.anchors)} answerers={asks?.answerers ?? null} me={me} onDecisionChange={answeredOne} />}
       {link !== null && <LeaveDialog url={link} returnTo={frame.current} onClose={cancelLink} onOpened={openedLink} onBlock={block} />}
@@ -290,7 +293,7 @@ function useWide(): boolean {
 
 /** An in-app dialog. Escape and the area around it close it, and the focus returns to what opened it (Safari doesn't focus a clicked button). */
 /** `closer`: a Close button beside the title, which stays at the top. */
-function Dialog({ title, class: className, returnTo, onClose, closer, children }: { title: string; class?: string; returnTo: HTMLElement | null; onClose: () => void; closer?: string; children: preact.ComponentChildren }) {
+export function Dialog({ title, class: className, returnTo, onClose, closer, children }: { title: string; class?: string; returnTo: HTMLElement | null; onClose: () => void; closer?: string; children: preact.ComponentChildren }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     dialog.current?.showModal();
@@ -308,7 +311,7 @@ function Dialog({ title, class: className, returnTo, onClose, closer, children }
   );
 }
 
-function LeaveDialog({ url, returnTo, onClose, onOpened, onBlock }: { url: string; returnTo: HTMLElement | null; onClose: () => void; onOpened: () => void; onBlock: (() => void) | null }) {
+export function LeaveDialog({ url, returnTo, onClose, onOpened, onBlock }: { url: string; returnTo: HTMLElement | null; onClose: () => void; onOpened: () => void; onBlock: (() => void) | null }) {
   const t = useText();
   return (
     <Dialog title={t('leaveTitle')} returnTo={returnTo} onClose={onClose}>
@@ -339,6 +342,93 @@ function Manage({ path, status, returnTo, onClose, onStatus }: { path: string; s
       {asking
         ? <button class="plain wide danger" disabled={busy} onClick={() => act(async () => { await call('DELETE', path); dispatchEvent(new Event('lawh:decisions')); go('/', true); })}>{t('deletePageSure')}</button>
         : <button class="plain wide" onClick={() => setAsking(true)}>{t('deletePage')}</button>}
+      <button class="plain wide" onClick={onClose}>{t('close')}</button>
+    </Dialog>
+  );
+}
+
+const SHARE_DAYS: [string, 1 | 7 | 30 | null, 'shareDay1' | 'shareDay7' | 'shareDay30' | 'shareNever'][] = [
+  ['1', 1, 'shareDay1'],
+  ['7', 7, 'shareDay7'],
+  ['30', 30, 'shareDay30'],
+  ['never', null, 'shareNever'],
+];
+
+/** For managers: create, copy, and revoke guest view links for this page. */
+function ShareDialog({ path, returnTo, onClose }: { path: string; returnTo: HTMLElement; onClose: () => void }) {
+  const t = useText(), { lang } = useSettings(), expiryId = useId(), [busy, run] = useBusy();
+  const [items, setItems] = useState<PageShare[] | null>(null), [daysKey, setDaysKey] = useState('7');
+  const [created, setCreated] = useState<CreatedShare | null>(null), [copied, setCopied] = useState<boolean | null>(null);
+  const [problem, setProblem] = useState<'offline' | 'wait' | 'failed' | 'notAllowed' | 'shareLimit' | null>(null);
+
+  const load = () => run(async () => {
+    setProblem(null);
+    try {
+      const res = await call<{ items: PageShare[] }>('GET', `${path}/shares`);
+      setItems(res.items);
+    } catch (error) {
+      setProblem(error instanceof CallError && (error.status === 403 || error.status === 404) ? 'notAllowed' : problemOf(error));
+    }
+  });
+  useEffect(load, []);
+
+  const create = () => run(async () => {
+    setProblem(null); setCopied(null);
+    const found = SHARE_DAYS.find(([k]) => k === daysKey);
+    const days = found ? found[1] : 7;
+    try {
+      const made = await call<CreatedShare>('POST', `${path}/shares`, { days });
+      setCreated(made);
+      setItems((now) => [{ id: made.id, createdAt: made.createdAt, expiresAt: made.expiresAt, createdBy: { id: '', name: null } }, ...(now ?? [])]);
+    } catch (error) {
+      if (error instanceof CallError && error.status === 409) setProblem('shareLimit');
+      else if (error instanceof CallError && (error.status === 403 || error.status === 404)) setProblem('notAllowed');
+      else setProblem(problemOf(error));
+    }
+  });
+
+  const revoke = (id: string) => run(async () => {
+    setProblem(null);
+    try {
+      await call('DELETE', `/shares/${id}`);
+      setItems((now) => (now ? now.filter((s) => s.id !== id) : now));
+      setCreated((now) => (now?.id === id ? null : now));
+    } catch (error) {
+      setProblem(error instanceof CallError && (error.status === 403 || error.status === 404) ? 'notAllowed' : problemOf(error));
+    }
+  });
+
+  return (
+    <Dialog title={t('shareTitle')} returnTo={returnTo} onClose={onClose}>
+      <p class="muted">{t('shareHelp')}</p>
+      <label class="muted" for={expiryId}>{t('shareExpiry')}</label>
+      <select id={expiryId} class="field" value={daysKey} disabled={busy} onChange={(event) => setDaysKey(event.currentTarget.value)}>
+        {SHARE_DAYS.map(([k, , label]) => <option key={k} value={k} selected={k === daysKey}>{t(label)}</option>)}
+      </select>
+      <button class="primary" disabled={busy} onClick={create}>{t('shareCreate')}</button>
+      {created && (
+        <div class="skill-block">
+          <p>{t('shareOnce')}</p>
+          <p class="address" dir="ltr">{created.url}</p>
+          <div aria-live="polite">{copied !== null && <p class={copied ? 'done' : 'failure'}>{t(copied ? 'copied' : 'notCopied')}</p>}</div>
+          <button class="plain wide" onClick={() => { navigator.clipboard.writeText(created.url).then(() => setCopied(true), () => setCopied(false)); }}>{t('copy')}</button>
+        </div>
+      )}
+      {problem && <Failure>{t(problem)}</Failure>}
+      {items === null && !problem && <p class="muted" role="status">{t('loading')}</p>}
+      {items && items.length > 0 && (
+        <ul class="rows">
+          {items.map((s) => (
+            <li key={s.id}>
+              <div>
+                <p><Fill text="addedOn" date={day(lang, s.createdAt)} /></p>
+                <p class="muted">{s.expiresAt === null ? t('shareNoExpiry') : <Fill text="shareExpiresOn" date={day(lang, s.expiresAt)} />}</p>
+              </div>
+              <button class="plain danger" disabled={busy} onClick={() => revoke(s.id)}>{t('shareRevoke')}</button>
+            </li>
+          ))}
+        </ul>
+      )}
       <button class="plain wide" onClick={onClose}>{t('close')}</button>
     </Dialog>
   );

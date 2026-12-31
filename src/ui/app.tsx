@@ -48,11 +48,11 @@ export function Link({ to, class: className, children, current, onGo }: { to: st
   }}>{children}</a>;
 }
 
-export function TopBar({ children }: { children?: ComponentChildren }) {
+export function TopBar({ children, guest = false }: { children?: ComponentChildren; guest?: boolean }) {
   const t = useText(), { lang, mode, setLang, setMode } = useSettings();
   return (
     <header class="top">
-      <Link class="logo" to="/">{brandName(lang)}</Link>
+      {guest ? <span class="logo">{brandName(lang)}</span> : <Link class="logo" to="/">{brandName(lang)}</Link>}
       {children}
       <span class="space" />
       <button class="plain" onClick={() => setMode(mode === 'dark' ? 'light' : 'dark')}>{t(mode === 'dark' ? 'light' : 'dark')}</button>

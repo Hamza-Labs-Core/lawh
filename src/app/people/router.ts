@@ -9,6 +9,7 @@ import { addKey, listAgents, listMyActiveKeys, revokeKey, setAgentOff, takeOverA
 import { answerConnect, lookAtConnect } from './connect';
 import { exportFiles, exportPlan, exportRows, exportTicket } from './exportData';
 import { deletePage, listDeleted, restorePage, setStatus } from './manage';
+import { createShare, listShares, openShare, revokeShare } from './shares';
 import { addProject, renameProject } from './projects';
 import { cancelInvite, invitePerson, listPeople, makeResetLink, removePerson, renewInviteLink } from './people';
 import { readSettings, setLiveSwitch, setPublicSiteSwitch, setRetention, setTeamsSwitch, setWebhookHosts, setWebhooksSwitch } from './settings';
@@ -36,6 +37,7 @@ const person = (method: string, path: string, off: boolean, handler: (ctx: Signe
 
 const COMMENT = '(cmt_[0-9A-Z]{26})';
 const DECISION = '(dec_[0-9A-Z]{26})';
+const SHARE = '(shr_[0-9A-Z]{26})';
 const SLUG = '([a-z0-9][a-z0-9-]{0,79})';
 
 export const peopleRoutes: PeopleRoute[] = [
@@ -43,6 +45,7 @@ export const peopleRoutes: PeopleRoute[] = [
   open('POST', '/sign-in', true, signIn),
   open('POST', '/link/options', true, linkOptions),
   open('POST', '/link', true, linkRegister),
+  open('POST', '/share', false, openShare),
   open('POST', '/device', false, startDevice),
   open('POST', '/device/claim', false, claimDevice),
   person('GET', '/me', true, whoAmI),
@@ -59,6 +62,9 @@ export const peopleRoutes: PeopleRoute[] = [
   person('PATCH', `/projects/${SLUG}`, false, renameProject),
   person('PUT', `/projects/${SLUG}/pages/${SLUG}/status`, false, setStatus),
   person('DELETE', `/projects/${SLUG}/pages/${SLUG}`, false, deletePage),
+  person('GET', `/projects/${SLUG}/pages/${SLUG}/shares`, false, listShares),
+  person('POST', `/projects/${SLUG}/pages/${SLUG}/shares`, false, createShare),
+  person('DELETE', `/shares/${SHARE}`, false, revokeShare),
   person('GET', '/deleted', false, listDeleted),
   person('POST', '/deleted/(pag_[0-9A-Z]{26})/restore', false, restorePage),
   person('GET', '/agents', false, listAgents),
