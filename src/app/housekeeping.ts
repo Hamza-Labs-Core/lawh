@@ -35,6 +35,7 @@ async function purgePage(env: AppEnv, pageId: string, cutoff: number, now: numbe
     env.DB.prepare(`DELETE FROM decision_answers WHERE decision_id IN ${own}`).bind(pageId),
     env.DB.prepare(`DELETE FROM decision_revisions WHERE decision_id IN ${own}`).bind(pageId),
     env.DB.prepare('DELETE FROM decisions WHERE page_id = ?').bind(pageId),
+    env.DB.prepare('DELETE FROM page_shares WHERE page_id = ?').bind(pageId),
     env.DB.prepare('DELETE FROM pages WHERE id = ?').bind(pageId),
   ]);
 }

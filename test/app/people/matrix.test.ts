@@ -41,6 +41,7 @@ interface Fixture {
   ownerInviteId: string;
   connectId: string;
   connectCode: string;
+  shareId: string;
 }
 
 const routeKey = (method: string, path: RegExp | string) => `${method} ${(typeof path === 'string' ? path : path.source).replaceAll('\\/', '/')}`;
@@ -53,6 +54,7 @@ const MATRIX: MatrixRow[] = [
   { method: 'POST', pattern: '^/app-api/link$', open: true, request: () => ({ path: '/link', body: {} }), expected: [404, 404, 404, 404, 404, 404] },
   { method: 'POST', pattern: '^/app-api/device$', open: true, request: () => ({ path: '/device', body: {} }), expected: [201, 201, 201, 201, 201, 201] },
   { method: 'POST', pattern: '^/app-api/device/claim$', open: true, request: () => ({ path: '/device/claim', body: {} }), expected: [404, 404, 404, 404, 404, 404] },
+  { method: 'POST', pattern: '^/app-api/share$', open: true, request: () => ({ path: '/share', body: { token: 'x'.repeat(43) } }), expected: [404, 404, 404, 404, 404, 404] },
 
   // Account & own sessions/passkeys/device approval (any signed-in person)
   { method: 'GET', pattern: '^/app-api/me$', request: () => ({ path: '/me' }), expected: [200, 200, 200, 200, 200, 200] },
@@ -77,6 +79,9 @@ const MATRIX: MatrixRow[] = [
   { method: 'DELETE', pattern: '^/app-api/projects/([a-z0-9][a-z0-9-]{0,79})/pages/([a-z0-9][a-z0-9-]{0,79})$', request: () => ({ path: '/projects/one/pages/page' }), expected: [404, 403, 403, 403, 204, 204] },
   { method: 'GET', pattern: '^/app-api/deleted$', request: () => ({ path: '/deleted' }), expected: [200, 200, 200, 200, 200, 200] },
   { method: 'POST', pattern: '^/app-api/deleted/(pag_[0-9A-Z]{26})/restore$', request: (fx) => ({ path: `/deleted/${fx.deletedPageId}/restore` }), expected: [404, 403, 403, 403, 200, 200] },
+  { method: 'GET', pattern: '^/app-api/projects/([a-z0-9][a-z0-9-]{0,79})/pages/([a-z0-9][a-z0-9-]{0,79})/shares$', request: () => ({ path: '/projects/one/pages/page/shares' }), expected: [404, 403, 403, 403, 200, 200] },
+  { method: 'POST', pattern: '^/app-api/projects/([a-z0-9][a-z0-9-]{0,79})/pages/([a-z0-9][a-z0-9-]{0,79})/shares$', request: () => ({ path: '/projects/one/pages/page/shares', body: { days: 7 } }), expected: [404, 403, 403, 403, 201, 201] },
+  { method: 'DELETE', pattern: '^/app-api/shares/(shr_[0-9A-Z]{26})$', request: (fx) => ({ path: `/shares/${fx.shareId}` }), expected: [404, 403, 403, 403, 204, 204] },
 
   // Agents & keys (manager+; owner sees/controls all agents; a member can always disable/revoke their own agent/key)
   { method: 'GET', pattern: '^/app-api/agents$', request: () => ({ path: '/agents' }), expected: [403, 403, 403, 403, 200, 200] },
@@ -210,6 +215,9 @@ async function setupFixture(): Promise<Fixture> {
     json: { secretSha256: 'e'.repeat(64), client: 'claude', machine: 'mx' },
   }));
 
+  const shareId = 'shr_01MATRIXSHR000000000000001';
+  await sql(`INSERT INTO page_shares(id, page_id, token_sha256, created_by, created_at, expires_at) VALUES('${shareId}', '${pageId}', '${'f'.repeat(64)}', 'o', 1, ${Date.now() + 86_400_000})`);
+
   return {
     pageId,
     deletedPageId,
@@ -225,6 +233,7 @@ async function setupFixture(): Promise<Fixture> {
     ownerInviteId,
     connectId: started.id ?? connectId,
     connectCode: started.code ?? connectCode,
+    shareId,
   };
 }
 

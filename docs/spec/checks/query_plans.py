@@ -117,6 +117,9 @@ Q = {
  "keys of an agent": "SELECT id FROM agent_keys WHERE agent_id=? ORDER BY created_at",
  "agents of a person": "SELECT id FROM agents WHERE member_id=? ORDER BY name",
  "purge pages": "SELECT id FROM pages WHERE deleted_at<? AND deleted_at IS NOT NULL LIMIT 20",
+ "share by token": "SELECT s.id,s.page_id,s.expires_at,s.revoked_at FROM page_shares s WHERE s.token_sha256=?",
+ "shares of page": "SELECT id,created_at,expires_at FROM page_shares WHERE page_id=? AND revoked_at IS NULL ORDER BY created_at DESC,id DESC LIMIT 20",
+ "expired shares": "DELETE FROM page_shares WHERE rowid IN (SELECT rowid FROM page_shares WHERE expires_at<? AND expires_at IS NOT NULL LIMIT 500)",
 }
 bad = 0
 for name, sql in Q.items():
