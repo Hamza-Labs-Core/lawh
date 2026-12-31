@@ -52,7 +52,7 @@ export function TopBar({ children, guest = false }: { children?: ComponentChildr
   const t = useText(), { lang, mode, setLang, setMode } = useSettings();
   return (
     <header class="top">
-      {guest ? <span class="logo">{brandName(lang)}</span> : <Link class="logo" to="/">{brandName(lang)}</Link>}
+      {guest ? <a class="logo" href="/">{brandName(lang)}</a> : <Link class="logo" to="/">{brandName(lang)}</Link>}
       {children}
       <span class="space" />
       <button class="plain" onClick={() => setMode(mode === 'dark' ? 'light' : 'dark')}>{t(mode === 'dark' ? 'light' : 'dark')}</button>
