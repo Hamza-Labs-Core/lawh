@@ -34,7 +34,8 @@ test('a manager creates a guest share link, an unauthenticated guest views the p
     await guest.reload();
     await expect(guest.getByRole('heading', { name: 'Shared launch brief' })).toBeVisible();
     expect(guest.url()).toBe(shareUrl);
-    // Guest sees read-only page inside sandboxed iframe, with no nav, comments, or decisions.
+    // Guest sees read-only page inside sandboxed iframe, with clickable logo link, and no nav, comments, or decisions.
+    await expect(guest.getByRole('link', { name: 'Lawh' })).toHaveAttribute('href', '/');
     await expect(guest.locator('nav')).toHaveCount(0);
     await expect(guest.getByText('Internal question?')).toHaveCount(0);
     await expect(guest.getByRole('button', { name: /Comments|Decisions|Versions/ })).toHaveCount(0);

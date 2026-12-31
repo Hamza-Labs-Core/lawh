@@ -206,7 +206,7 @@ export function writePwaAssets(out, shellAssetPaths, indexHtml, instance = {}) {
   hash.update(appleTouch);
   const version = hash.digest('hex').slice(0, 12);
 
-  // Shell-only service worker: never caches /app-api/*, /v1/*, /link, or cross-origin content.
+  // Shell-only service worker: never caches /app-api/*, /v1/*, /link, /share, or cross-origin content.
   const sw = `const CACHE = ${JSON.stringify(`lawh-shell-${version}`)};
 const PRECACHE = ${JSON.stringify(precache)};
 const STATIC = new Set(${JSON.stringify(staticFiles)});
@@ -230,7 +230,7 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith('/app-api/') || url.pathname.startsWith('/v1/') || url.pathname === '/sw.js' || url.pathname === '/link') return;
+  if (url.pathname.startsWith('/app-api/') || url.pathname.startsWith('/v1/') || url.pathname === '/sw.js' || url.pathname === '/link' || url.pathname === '/share') return;
 
   if (STATIC.has(url.pathname)) {
     event.respondWith(
