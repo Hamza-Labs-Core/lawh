@@ -29,8 +29,11 @@ test('a manager creates a guest share link, an unauthenticated guest views the p
   try {
     await guest.goto(shareUrl);
     await expect(guest.getByRole('heading', { name: 'Shared launch brief' })).toBeVisible();
-    // Secret token is stripped from the browser URL hash.
-    expect(guest.url()).toBe(`${APP}/share`);
+    // Secret token stays in the URL hash so refreshes and bookmarks keep working (fragments are never sent to the server).
+    expect(guest.url()).toBe(shareUrl);
+    await guest.reload();
+    await expect(guest.getByRole('heading', { name: 'Shared launch brief' })).toBeVisible();
+    expect(guest.url()).toBe(shareUrl);
     // Guest sees read-only page inside sandboxed iframe, with no nav, comments, or decisions.
     await expect(guest.locator('nav')).toHaveCount(0);
     await expect(guest.getByText('Internal question?')).toHaveCount(0);
@@ -67,10 +70,10 @@ test('a manager creates a guest share link, an unauthenticated guest views the p
       expect((await new AxeBuilder({ page: guest }).exclude('iframe').withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
     }
 
-    // Manager revokes the link; opening the URL again shows the invalid-link notice.
+    // Manager revokes the link; reloading the URL shows the invalid-link notice.
     await dialog.getByRole('button', { name: 'Revoke' }).click();
     await expect(dialog.locator('.rows li')).toHaveCount(0);
-    await guest.goto(shareUrl);
+    await guest.reload();
     await expect(guest.getByText('This share link doesn’t work. It may have expired or been revoked.')).toBeVisible();
     expect(guestErrors).toEqual([]);
   } finally {
