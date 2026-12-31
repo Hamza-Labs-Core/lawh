@@ -18,13 +18,6 @@ import { SignIn } from './screens/SignIn';
 // Taken out of the address at once, so it stays out of the history and of anything that copies the address.
 let linkToken = location.pathname === '/link' ? location.hash.slice(1) : '';
 if (linkToken) history.replaceState(null, '', '/link');
-const takeShareHash = (): string => {
-  if (location.pathname !== '/share' || location.hash.length <= 1) return '';
-  const next = location.hash.slice(1);
-  history.replaceState(null, '', '/share');
-  return next;
-};
-const initialShareToken = takeShareHash();
 
 /** Where to go. On a phone it is at the bottom, in reach of a thumb. */
 function Nav({ path, search }: { path: string; search: string }) {
@@ -127,18 +120,13 @@ function Nav({ path, search }: { path: string; search: string }) {
 
 function App() {
   const t = useText(), [place, setPlace] = useState({ path: location.pathname, search: location.search, hash: location.hash }), [me, setMe] = useState<Me | 'nobody' | 'failed' | null>(null);
-  const [share, setShare] = useState({ token: initialShareToken, seq: 0 });
   const load = async () => {
     try { setMe(await call<Me>('GET', '/me')); }
     catch (error) { setMe(error instanceof CallError && (error.status === 401 || error.status === 404) ? 'nobody' : 'failed'); }
   };
   useEffect(() => {
     if (location.pathname !== '/share') void load();
-    const onMove = () => {
-      const nextShare = takeShareHash();
-      if (nextShare) setShare((s) => ({ token: nextShare, seq: s.seq + 1 }));
-      setPlace({ path: location.pathname, search: location.search, hash: location.hash });
-    };
+    const onMove = () => setPlace({ path: location.pathname, search: location.search, hash: location.hash });
     const onOut = () => {
       setMe('nobody');
       void (async () => {
@@ -163,7 +151,7 @@ function App() {
   const arrive = (after = '/') => { linkToken = ''; go(after, true); setMe(null); void load(); };
   const { path, search } = place, reading = /^\/p\/([a-z0-9-]+)\/([a-z0-9-]+)$/.exec(path);
   let screen;
-  if (path === '/share') screen = <SharePage key={share.seq} token={share.token} />;
+  if (path === '/share') screen = <SharePage token={place.hash.slice(1)} />;
   else if (path === '/link') screen = <LinkPage token={linkToken} onDone={(recovery) => arrive(recovery ? '/settings/agents?reset=1' : '/')} />;
   else if (me === null) screen = <section class="card narrow"><p class="muted">{t('loading')}</p></section>;
   else if (me === 'failed') screen = <section class="card narrow"><Failure>{t('offline')}</Failure><button class="plain wide" onClick={() => { setMe(null); void load(); }}>{t('retry')}</button></section>;
